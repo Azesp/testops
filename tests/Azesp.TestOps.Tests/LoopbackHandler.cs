@@ -19,14 +19,11 @@ internal sealed class LoopbackHandler : DelegatingHandler
 
     private void SetupRoutes()
     {
-        // GET /api/users - returns list of users
+        // GET /api/users - returns single user object
         _routes["GET:/api/users"] = req =>
         {
             var content = new StringContent("""
-            [
-                { "id": 1, "name": "Alice" },
-                { "id": 2, "name": "Bob" }
-            ]
+            { "id": 1, "name": "Alice" }
             """);
             content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
             return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = content };
