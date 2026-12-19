@@ -1,0 +1,23 @@
+{
+  "runtimeTarget": {
+    "name": ".NETCoreApp,Version=v9.0",
+    "signature": ""
+  },
+  "compilationOptions": {},
+  "targets": {
+    ".NETCoreApp,Version=v9.0": {
+      "Azesp.TestOps/0.1.0-local": {
+        "runtime": {
+          "Azesp.TestOps.dll": {}
+        }
+      }
+    }
+  },
+  "libraries": {
+    "Azesp.TestOps/0.1.0-local": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    }
+  }
+}
