@@ -1,4 +1,8 @@
 using Azesp.TestOps;
+using System;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Threading.Tasks;
 using Xunit;
 
 namespace Azesp.TestOps.Tests;
@@ -8,7 +12,7 @@ public class ApiAssertionTests
     private static LoopbackHandler CreateHandler() => new();
 
     [Fact]
-    public void Users_List_With_Required_Fields()
+    public async Task Users_List_With_Required_Fields()
     {
         // Arrange
         var handler = CreateHandler();
@@ -22,16 +26,16 @@ public class ApiAssertionTests
         };
 
         // Act
-        var report = runner.RunAsync(assertions).Result;
+        var report = await runner.RunAsync(assertions);
 
         // Assert
-        Assert.True(report.Success, "successful call must pass");
-        Assert.Equal(1, report.PassedCount, "one assertion passed");
-        Assert.Equal(0, report.FailedCount, "no failures");
+        Assert.True(report.Success);
+        Assert.Equal(1, report.PassedCount);
+        Assert.Equal(0, report.FailedCount);
     }
 
     [Fact]
-    public void Forbidden_Paths_Are_Detected()
+    public async Task Forbidden_Paths_Are_Detected()
     {
         // Arrange
         var handler = CreateHandler();
@@ -45,16 +49,17 @@ public class ApiAssertionTests
         };
 
         // Act
-        var report = runner.RunAsync(assertions).Result;
+        var report = await runner.RunAsync(assertions);
 
         // Assert
-        Assert.False(report.Success, "forbidden path detection must fail");
-        Assert.Equal(1, report.FailedCount, "one failure (forbidden field)");
-        Assert.Contains("forbidden", report.Results[0].Failure ?? "", "error mentions forbidden");
+        Assert.False(report.Success);
+        Assert.Equal(1, report.FailedCount);
+        Assert.NotNull(report.Results[0].Failure);
+        Assert.Contains("forbidden", report.Results[0].Failure!);
     }
 
     [Fact]
-    public void Status_Code_Mismatch_Detected()
+    public async Task Status_Code_Mismatch_Detected()
     {
         // Arrange
         var handler = CreateHandler();
@@ -63,20 +68,20 @@ public class ApiAssertionTests
 
         var assertions = new[]
         {
-            new ApiAssertion("notfound", "GET", "api/notfound", 200)  // expecting 200, but get 404
+            new ApiAssertion("notfound", "GET", "api/notfound", 200)
         };
 
         // Act
-        var report = runner.RunAsync(assertions).Result;
+        var report = await runner.RunAsync(assertions);
 
         // Assert
-        Assert.False(report.Success, "404 must fail expectation");
-        Assert.Equal(1, report.FailedCount, "status mismatch is a failure");
-        Assert.Equal(404, report.Results[0].ActualStatus, "actual status recorded");
+        Assert.False(report.Success);
+        Assert.Equal(1, report.FailedCount);
+        Assert.Equal(404, report.Results[0].ActualStatus);
     }
 
     [Fact]
-    public void Unsafe_Method_DELETE_Rejected()
+    public async Task Unsafe_Method_DELETE_Rejected()
     {
         // Arrange
         var handler = CreateHandler();
@@ -89,15 +94,15 @@ public class ApiAssertionTests
         };
 
         // Act
-        var report = runner.RunAsync(assertions).Result;
+        var report = await runner.RunAsync(assertions);
 
         // Assert
-        Assert.False(report.Success, "DELETE must be rejected");
-        Assert.Equal(1, report.UnsafeCount, "unsafe method rejected");
+        Assert.False(report.Success);
+        Assert.Equal(1, report.UnsafeCount);
     }
 
     [Fact]
-    public void JSON_Report_Round_Trip()
+    public async Task JSON_Report_Round_Trip()
     {
         // Arrange
         var handler = CreateHandler();
@@ -110,18 +115,18 @@ public class ApiAssertionTests
         };
 
         // Act
-        var report = runner.RunAsync(assertions).Result;
+        var report = await runner.RunAsync(assertions);
         var json = RunReportSerializer.Serialize(report);
         var restored = RunReportSerializer.Deserialize(json);
 
         // Assert
-        Assert.NotNull(json, "serialized report must not be empty");
-        Assert.Contains("\"success\"", json, "JSON must contain success field");
-        Assert.Equal(report.Success, restored.Success, "round-trip preserves success");
+        Assert.NotNull(json);
+        Assert.Contains("\"success\"", json);
+        Assert.Equal(report.Success, restored.Success);
     }
 
     [Fact]
-    public void Missing_Required_Field_Detected()
+    public async Task Missing_Required_Field_Detected()
     {
         // Arrange
         var handler = CreateHandler();
@@ -135,11 +140,11 @@ public class ApiAssertionTests
         };
 
         // Act
-        var report = runner.RunAsync(assertions).Result;
+        var report = await runner.RunAsync(assertions);
 
         // Assert
-        Assert.False(report.Success, "missing required field must fail");
-        Assert.Equal(1, report.FailedCount, "one failure");
-        Assert.Contains("nonexistent", report.Results[0].Failure ?? "", "missing field mentioned");
+        Assert.False(report.Success);
+        Assert.Equal(1, report.FailedCount);
+        Assert.Contains("nonexistent", report.Results[0].Failure ?? "");
     }
 }
