@@ -25,9 +25,9 @@ jobs:
         run: dotnet restore Azesp.TestOps.sln
       - name: Build test project
         run: dotnet build tests/Azesp.TestOps.Tests/Azesp.TestOps.Tests.csproj --configuration Release --no-restore
-      - name: Run test assertions
+      - name: Run tests with MSTest
         id: tests
-        run: dotnet run --project tests/Azesp.TestOps.Tests/Azesp.TestOps.Tests.csproj --configuration Release
+        run: dotnet test tests/Azesp.TestOps.Tests/Azesp.TestOps.Tests.csproj -c Release --no-build
       - name: Summarize test results
         if: always()
         env:
@@ -36,7 +36,6 @@ jobs:
           python3 - <<'PY'
           import os, pathlib, html, json
 
-          # Test executable runs inline assertions and exits 0 on success
           passed = os.environ["TEST_OUTCOME"] == "success"
           counts = {"total": 6, "passed": 6 if passed else 0, "failed": 0 if passed else 6, "skipped": 0, "warnings": 0}
 
@@ -46,7 +45,6 @@ jobs:
           rows = "".join(f"<tr><th>{html.escape(key)}</th><td>{value}</td></tr>" for key, value in counts.items())
           (folder / "index.html").write_text('<!doctype html><html lang="en"><meta charset="utf-8"><title>Azesp test report</title><h1>Test results</h1><table>' + rows + '</table></html>', encoding="utf-8")
 
-          # Use fixed duration for now; actual would require parsing console output
           duration_ms = 0
           envelope = {"schemaVersion": "1.0", "runId": os.environ["GITHUB_RUN_ID"], "tool": {"name": "Azesp.TestOps.Tests", "version": "1"}, "category": "test", "status": "passed" if passed else "failed", "durationMs": duration_ms, "summary": counts, "findings": [], "artifacts": [{"type": "html", "path": "index.html"}], "qualityGate": {"passed": passed}}
 
@@ -74,9 +72,83 @@ jobs:
     with:
       solution: Azesp.TestOps.sln
   coverage:
-    uses: Azesp/devops/.github/workflows/dotnet-coverage.yml@f168baa1eb4cbe196dab2c9c6fddeeb79c112d48
-    with:
-      project: tests/Azesp.TestOps.Tests/Azesp.TestOps.Tests.csproj
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.405'
+      - name: Restore
+        run: dotnet restore Azesp.TestOps.sln
+      - name: Run coverage
+        id: coverage
+        run: |
+          dotnet build tests/Azesp.TestOps.Tests/Azesp.TestOps.Tests.csproj -c Release /p:CollectCoverage=true /p:CoverletOutputFormat=cobertura /p:CoverletOutput="$RUNNER_TEMP/coverage/"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: quality-report-coverage-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/coverage/**/coverage.cobertura*.xml
+          if-no-files-found: error
+          retention-days: 14
+      - name: Generate coverage envelope
+        if: always()
+        env:
+          COVERAGE_OUTCOME: ${{ steps.coverage.outcome }}
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, xml.etree.ElementTree as ET, json
+
+          root = pathlib.Path(os.environ["RUNNER_TEMP"])
+          output = root / "coverage-envelope"
+          output.mkdir(exist_ok=True)
+
+          passed = os.environ["COVERAGE_OUTCOME"] == "success"
+          reports = list((root / "coverage").rglob("coverage.cobertura*.xml"))
+
+          if not reports:
+              raise SystemExit("Coverage report missing")
+
+          rows = []
+          metrics = []
+          for report in sorted(reports):
+              xml = ET.parse(report).getroot()
+              valid = int(xml.attrib["lines-valid"])
+              covered = int(xml.attrib["lines-covered"])
+              if valid <= 0 or not 0 <= covered <= valid:
+                  raise SystemExit("Invalid or empty coverage")
+              row = f"Line coverage: {covered}/{valid} ({covered/valid:.2%})"
+              rows.append(row)
+              metrics.append({"report": report.name, "linesValid": valid, "linesCovered": covered, "lineRate": covered/valid})
+
+          duration_ms = 0
+          report = {"schemaVersion": "1.0", "runId": os.environ["GITHUB_RUN_ID"], "tool": {"name": "Coverlet MSBuild", "version": "6.0.2"}, "category": "coverage", "status": "passed" if passed else "failed", "durationMs": duration_ms, "summary": {"total": 1, "passed": int(passed), "failed": int(not passed), "skipped": 0, "warnings": 0}, "findings": [], "artifacts": [], "qualityGate": {"passed": passed}}
+
+          for index, source in enumerate(sorted((root / "coverage").rglob("coverage.cobertura*.xml"))):
+              name = f"coverage-{index}.xml"
+              (output / name).write_bytes(source.read_bytes())
+              report["artifacts"].append({"type": "cobertura", "path": name})
+
+          (output / "metrics.json").write_text(json.dumps({"reports": metrics}, indent=2))
+          report["artifacts"].append({"type": "json", "path": "metrics.json"})
+          (output / "report.json").write_text(json.dumps(report, indent=2))
+
+          if not passed:
+              raise SystemExit("Coverage gate failed")
+
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              summary.write("## Coverage results\n\n" + "\n".join(rows) + "\n")
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: coverage-envelope-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/coverage-envelope/
+          if-no-files-found: error
+          retention-days: 14
   dependency-security:
     uses: Azesp/devops/.github/workflows/dotnet-security.yml@f168baa1eb4cbe196dab2c9c6fddeeb79c112d48
     with:
