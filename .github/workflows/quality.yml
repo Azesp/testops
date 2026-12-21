@@ -123,7 +123,7 @@ jobs:
       - name: Run coverage
         id: coverage
         run: |
-          dotnet test tests/Azesp.TestOps.Tests/Azesp.TestOps.Tests.csproj -c Release --collect:"XPlat Code Coverage" -- results-directory "$RUNNER_TEMP/coverage"
+          dotnet test tests/Azesp.TestOps.Tests/Azesp.TestOps.Tests.csproj -c Release --logger "trx;LogFileName=TestResults.trx" -- results-directory "$RUNNER_TEMP/coverage"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
