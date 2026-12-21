@@ -41,20 +41,3 @@ jobs:
     uses: Azesp/devops/.github/workflows/consolidated-report.yml@9985a028e175469cb470a7a9d2e557fefdd6c28c
     with:
       expected-categories: build test code-quality coverage dependency-security sbom knowledge
-  dependency-security:
-    uses: Azesp/devops/.github/workflows/dotnet-security.yml@f168baa1eb4cbe196dab2c9c6fddeeb79c112d48
-    with:
-      solution: Azesp.TestOps.sln
-  sbom:
-    uses: Azesp/devops/.github/workflows/dotnet-sbom.yml@f168baa1eb4cbe196dab2c9c6fddeeb79c112d48
-    with:
-      solution: Azesp.TestOps.sln
-      contract-ref: f168baa1eb4cbe196dab2c9c6fddeeb79c112d48
-  knowledge:
-    uses: Azesp/azesp-governance/.github/workflows/project-knowledge.yml@f65ed045cf723c2a12a3e31f892d94289cef93b8
-  consolidate:
-    if: always()
-    needs: [build, test, quality, coverage, dependency-security, sbom, knowledge]
-    uses: Azesp/devops/.github/workflows/consolidated-report.yml@9985a028e175469cb470a7a9d2e557fefdd6c28c
-    with:
-      expected-categories: build test code-quality coverage dependency-security sbom knowledge
