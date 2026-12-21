@@ -12,179 +12,35 @@ jobs:
     with:
       solution: Azesp.TestOps.sln
   test:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
-        with:
-          dotnet-version: '10.0.405'
-      - name: Restore
-        run: dotnet restore Azesp.TestOps.sln
-      - name: Build test project
-        run: dotnet build tests/Azesp.TestOps.Tests/Azesp.TestOps.Tests.csproj --configuration Release --no-restore
-      - name: Run .NET 10 tests with MTP
-        id: tests
-        run: dotnet test tests/Azesp.TestOps.Tests/Azesp.TestOps.Tests.csproj -c Release --logger "trx;LogFileName=TestResults.trx"
-      - name: Summarize test results
-        if: always()
-        env:
-          TEST_OUTCOME: ${{ steps.tests.outcome }}
-        run: |
-          import os, pathlib, html, json, re
-
-          # Parse test results from TRX file
-          trx_file = pathlib.Path(os.environ["RUNNER_TEMP"]) / "TestResults.trx"
-          total, passed, failed, skipped, warnings = 0, 0, 0, 0, 0
-          durations = []
-
-          if trx_file.exists():
-              content = trx_file.read_text()
-              total_match = re.search(r'total="(\d+)"', content)
-              passed_match = re.search(r'passed="(\d+)"', content)
-              failed_match = re.search(r'failed="(\d+)"', content)
-              skipped_match = re.search(r'skipped="(\d+)"', content)
-              
-              if total_match:
-                  total = int(total_match.group(1))
-                  passed = int(passed_match.group(1)) if passed_match else 0
-                  failed = int(failed_match.group(1)) if failed_match else 0
-                  skipped = int(skipped_match.group(1)) if skipped_match else 0
-                  warnings = 0
-
-              # Extract duration from test run
-              duration_match = re.search(r'duration="PT(\d+(?:\.\d+)?)S"', content)
-              if duration_match:
-                  duration_ms = int(float(duration_match.group(1)) * 1000)
-              else:
-                  duration_ms = 0
-          else:
-              # Fallback to steps.tests.outcome
-              passed = os.environ["TEST_OUTCOME"] == "success"
-              total = 6
-              passed = 6 if passed else 0
-              failed = 0 if passed else 6
-              duration_ms = 0
-
-          passed_count = passed
-          passed = passed_count > 0 or total == 0
-
-          folder = pathlib.Path(os.environ["RUNNER_TEMP"]) / "test-results"
-          folder.mkdir(exist_ok=True)
-          (folder / "summary.json").write_text(json.dumps({"total": total, "passed": passed_count, "failed": failed, "skipped": skipped, "warnings": warnings}, indent=2))
-          rows = "".join(f"<tr><th>{html.escape(key)}</th><td>{value}</td></tr>" for key, value in [("Total", total), ("Passed", passed_count), ("Failed", failed), ("Skipped", skipped), ("Warnings", warnings)])
-          (folder / "index.html").write_text('<!doctype html><html lang="en"><meta charset="utf-8"><title>Azesp test report</title><h1>Test results</h1><table>' + rows + '</table></html>', encoding="utf-8")
-
-          envelope = {"schemaVersion": "1.0", "runId": os.environ["GITHUB_RUN_ID"], "tool": {"name": "xUnit v3", "version": "4.0.4"}, "category": "test", "status": "passed" if passed else "failed", "durationMs": duration_ms, "summary": {"total": total, "passed": passed_count, "failed": failed, "skipped": skipped, "warnings": warnings}, "findings": [], "artifacts": [{"type": "trx", "path": "TestResults.trx"}], "qualityGate": {"passed": passed}}
-
-          output = pathlib.Path(os.environ["RUNNER_TEMP"]) / "test-envelope"
-          output.mkdir(exist_ok=True)
-          (output / "report.json").write_text(json.dumps(envelope, indent=2))
-          (output / "index.html").write_bytes((folder / "index.html").read_bytes())
-          (output / "TestResults.trx").write_bytes(trx_file.read_bytes())
-
-          if not passed:
-              raise SystemExit("Test quality gate failed")
-          if total <= 0:
-              raise SystemExit("No tests discovered")
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-              summary.write("## Test results\n\n")
-              summary.write(f"- Total: {total}\n")
-              summary.write(f"- Passed: {passed_count}\n")
-              summary.write(f"- Failed: {failed}\n")
-              summary.write(f"- Skipped: {skipped}\n")
-              summary.write(f"- Duration: {duration_ms}ms\n")
-          PY
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: quality-report-test-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/test-envelope/
-          if-no-files-found: error
-          retention-days: 14
+    uses: Azesp/devops/.github/workflows/dotnet-build-test.yml@f168baa1eb4cbe196dab2c9c6fddeeb79c112d48
+    with:
+      solution: tests/Azesp.TestOps.Tests/Azesp.TestOps.Tests.csproj
+      artifact-name: testops
   quality:
     uses: Azesp/devops/.github/workflows/dotnet-quality.yml@f168baa1eb4cbe196dab2c9c6fddeeb79c112d48
     with:
-      solution: Azesp.TestOps.sln
+      solution: src/Azesp.TestOps/Azesp.TestOps.csproj
   coverage:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
-        with:
-          dotnet-version: '10.0.405'
-      - name: Restore
-        run: dotnet restore Azesp.TestOps.sln
-      - name: Run coverage
-        id: coverage
-        run: |
-          dotnet test tests/Azesp.TestOps.Tests/Azesp.TestOps.Tests.csproj -c Release --logger "trx;LogFileName=TestResults.trx" -- results-directory "$RUNNER_TEMP/coverage"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: quality-report-coverage-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/coverage/**/coverage.cobertura*.xml
-          if-no-files-found: error
-          retention-days: 14
-      - name: Generate coverage envelope
-        if: always()
-        env:
-          COVERAGE_OUTCOME: ${{ steps.coverage.outcome }}
-        run: |
-          import os, pathlib, xml.etree.ElementTree as ET, json
-
-          root = pathlib.Path(os.environ["RUNNER_TEMP"])
-          output = root / "coverage-envelope"
-          output.mkdir(exist_ok=True)
-
-          passed = os.environ["COVERAGE_OUTCOME"] == "success"
-          reports = list((root / "coverage").rglob("coverage.cobertura*.xml"))
-
-          if not reports:
-              raise SystemExit("Coverage report missing")
-
-          rows = []
-          metrics = []
-          for report in sorted(reports):
-              xml = ET.parse(report).getroot()
-              valid = int(xml.attrib["lines-valid"])
-              covered = int(xml.attrib["lines-covered"])
-              if valid <= 0 or not 0 <= covered <= valid:
-                  raise SystemExit("Invalid or empty coverage")
-              row = f"Line coverage: {covered}/{valid} ({covered/valid:.2%})"
-              rows.append(row)
-              metrics.append({"report": report.name, "linesValid": valid, "linesCovered": covered, "lineRate": covered/valid})
-
-          duration_ms = 0
-          report = {"schemaVersion": "1.0", "runId": os.environ["GITHUB_RUN_ID"], "tool": {"name": "Coverlet Collector", "version": "6.0.2"}, "category": "coverage", "status": "passed" if passed else "failed", "durationMs": duration_ms, "summary": {"total": 1, "passed": int(passed), "failed": int(not passed), "skipped": 0, "warnings": 0}, "findings": [], "artifacts": [], "qualityGate": {"passed": passed}}
-
-          for index, source in enumerate(sorted((root / "coverage").rglob("coverage.cobertura*.xml"))):
-              name = f"coverage-{index}.xml"
-              (output / name).write_bytes(source.read_bytes())
-              report["artifacts"].append({"type": "cobertura", "path": name})
-
-          (output / "metrics.json").write_text(json.dumps({"reports": metrics}, indent=2))
-          report["artifacts"].append({"type": "json", "path": "metrics.json"})
-          (output / "report.json").write_text(json.dumps(report, indent=2))
-
-          if not passed:
-              raise SystemExit("Coverage gate failed")
-
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-              summary.write("## Coverage results\n\n" + "\n".join(rows) + "\n")
-          PY
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: coverage-envelope-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/coverage-envelope/
-          if-no-files-found: error
-          retention-days: 14
+    uses: Azesp/devops/.github/workflows/dotnet-coverage.yml@f168baa1eb4cbe196dab2c9c6fddeeb79c112d48
+    with:
+      project: tests/Azesp.TestOps.Tests/Azesp.TestOps.Tests.csproj
+  dependency-security:
+    uses: Azesp/devops/.github/workflows/dotnet-security.yml@f168baa1eb4cbe196dab2c9c6fddeeb79c112d48
+    with:
+      solution: Azesp.TestOps.sln
+  sbom:
+    uses: Azesp/devops/.github/workflows/dotnet-sbom.yml@f168baa1eb4cbe196dab2c9c6fddeeb79c112d48
+    with:
+      solution: Azesp.TestOps.sln
+      contract-ref: f168baa1eb4cbe196dab2c9c6fddeeb79c112d48
+  knowledge:
+    uses: Azesp/azesp-governance/.github/workflows/project-knowledge.yml@f65ed045cf723c2a12a3e31f892d94289cef93b8
+  consolidate:
+    if: always()
+    needs: [build, test, quality, coverage, dependency-security, sbom, knowledge]
+    uses: Azesp/devops/.github/workflows/consolidated-report.yml@9985a028e175469cb470a7a9d2e557fefdd6c28c
+    with:
+      expected-categories: build test code-quality coverage dependency-security sbom knowledge
   dependency-security:
     uses: Azesp/devops/.github/workflows/dotnet-security.yml@f168baa1eb4cbe196dab2c9c6fddeeb79c112d48
     with:
