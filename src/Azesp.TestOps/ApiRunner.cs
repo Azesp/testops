@@ -16,7 +16,7 @@ namespace Azesp.TestOps;
 public sealed class ApiRunner
 {
     private static readonly HashSet<string> UnsafeMethods = new(StringComparer.OrdinalIgnoreCase)
-        { "DELETE", "PATCH", "PUT" };
+        { "POST", "DELETE", "PATCH", "PUT" };
 
     private readonly HttpClient _client;
     private readonly TimeSpan _defaultTimeout;
@@ -148,18 +148,24 @@ public sealed class ApiRunner
         }
         catch (JsonException)
         {
-            return requiredFields?.Count > 0
-                ? "Response body is not valid JSON; required fields cannot be verified."
-                : null;
+            // Fail closed on malformed JSON
+            return "Response body is not valid JSON; assertions cannot be verified.";
         }
 
         using (doc)
         {
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                // Fail closed on unsupported root type (array, scalar, null)
+                return $"Unsupported JSON root type '{root.ValueKind}'; object root required.";
+            }
+
             if (requiredFields != null)
             {
                 foreach (var field in requiredFields)
                 {
-                    if (!doc.RootElement.TryGetProperty(field, out _))
+                    if (!root.TryGetProperty(field, out _))
                         return $"Required field '{field}' not found in response.";
                 }
             }
@@ -168,9 +174,18 @@ public sealed class ApiRunner
             {
                 foreach (var path in forbiddenPaths)
                 {
+                    // Reject unsupported paths - only top-level keys are supported
+                    if (!path.StartsWith("$", StringComparison.Ordinal))
+                    {
+                        return $"Unsupported forbidden path '{path}'; must start with '$'.";
+                    }
                     // Simple top-level key check for fields like "password", "secret", "token"
-                    var key = path.TrimStart('$', '.', '/');
-                    if (doc.RootElement.TryGetProperty(key, out _))
+                    var key = path.TrimStart(new char[] { '$', '.', '/' });
+                    if (key.Contains('.') || key.Contains('['))
+                    {
+                        return $"Unsupported forbidden path '{path}'; nested paths not supported.";
+                    }
+                    if (root.TryGetProperty(key, out _))
                         return $"Response contains forbidden field '{key}'.";
                 }
             }
@@ -182,9 +197,14 @@ public sealed class ApiRunner
     private static string RedactMessage(string msg)
     {
         if (string.IsNullOrEmpty(msg)) return "[error]";
-        return System.Text.RegularExpressions.Regex.Replace(
+        // Use safe structured redaction - only redact known credential patterns
+        var redacted = System.Text.RegularExpressions.Regex.Replace(
             msg,
             @"(?i)(password|token|secret|key)\s*=\s*\S+",
-            m => m.Groups[1].Value + "=[redacted]");
+            m => m.Groups[1].Value + "=[redacted]",
+            System.Text.RegularExpressions.RegexOptions.None,
+            TimeSpan.FromMilliseconds(100));
+        // If redaction produced no change, return safe placeholder to avoid leaking raw content
+        return redacted == msg ? "[error]" : redacted;
     }
 }

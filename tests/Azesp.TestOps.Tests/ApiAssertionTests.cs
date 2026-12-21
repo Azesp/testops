@@ -147,4 +147,116 @@ public class ApiAssertionTests
         Assert.Equal(1, report.FailedCount);
         Assert.Contains("nonexistent", report.Results[0].Failure ?? "");
     }
+
+    [Fact]
+    public async Task Malformed_Json_Fails_Closed()
+    {
+        // Arrange
+        var handler = new LoopbackHandlerWithMalformedJson();
+        var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+        var runner = new ApiRunner(client);
+
+        var assertions = new[]
+        {
+            new ApiAssertion("malformed-json", "GET", "api/malformed", 200,
+                RequiredFields: new[] { "id" })
+        };
+
+        // Act
+        var report = await runner.RunAsync(assertions);
+
+        // Assert
+        Assert.False(report.Success);
+        Assert.Equal(1, report.FailedCount);
+        Assert.Equal("Response body is not valid JSON; assertions cannot be verified.", report.Results[0].Failure);
+    }
+
+    [Fact]
+    public async Task Forbidden_Path_With_Nested_Fails()
+    {
+        // Arrange
+        var handler = CreateHandler();
+        var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+        var runner = new ApiRunner(client);
+
+        var assertions = new[]
+        {
+            new ApiAssertion("nested-forbidden", "GET", "api/users/1", 200,
+                ForbiddenPaths: new[] { "$.password", "$.nested.secret" })
+        };
+
+        // Act
+        var report = await runner.RunAsync(assertions);
+
+        // Assert
+        Assert.False(report.Success);
+        Assert.Equal(1, report.FailedCount);
+        Assert.Contains("nested paths not supported", report.Results[0].Failure!);
+    }
+
+    [Fact]
+    public async Task Unsafe_Method_POST_Rejected()
+    {
+        // Arrange
+        var handler = CreateHandler();
+        var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+        var runner = new ApiRunner(client);
+
+        var assertions = new[]
+        {
+            new ApiAssertion("post-rejected", "POST", "api/data", 201)
+        };
+
+        // Act
+        var report = await runner.RunAsync(assertions);
+
+        // Assert
+        Assert.False(report.Success);
+        Assert.Equal(1, report.UnsafeCount);
+    }
+
+    [Fact]
+    public async Task Unsupported_Root_Type_Fails()
+    {
+        // Arrange
+        var handler = new LoopbackHandlerWithArray();
+        var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+        var runner = new ApiRunner(client);
+
+        var assertions = new[]
+        {
+            new ApiAssertion("array-root", "GET", "api/array", 200,
+                RequiredFields: new[] { "id" })
+        };
+
+        // Act
+        var report = await runner.RunAsync(assertions);
+
+        // Assert
+        Assert.False(report.Success);
+        Assert.Equal(1, report.FailedCount);
+        Assert.Contains("Unsupported JSON root type", report.Results[0].Failure!);
+    }
+
+    [Fact]
+    public async Task Request_Timeout_Detected()
+    {
+        // Arrange
+        var handler = new LoopbackHandlerWithDelay();
+        var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+        var runner = new ApiRunner(client, defaultTimeout: TimeSpan.FromMilliseconds(100));
+
+        var assertions = new[]
+        {
+            new ApiAssertion("timeout-test", "GET", "api/delay", 200)
+        };
+
+        // Act
+        var report = await runner.RunAsync(assertions);
+
+        // Assert
+        Assert.False(report.Success);
+        Assert.Equal(1, report.FailedCount);
+        Assert.Equal("Request timed out.", report.Results[0].Failure);
+    }
 }

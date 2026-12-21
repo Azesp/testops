@@ -94,3 +94,33 @@ internal sealed class LoopbackHandler : DelegatingHandler
         return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
     }
 }
+
+/// <summary>
+/// DelegatingHandler that returns malformed JSON for testing.
+/// </summary>
+internal sealed class LoopbackHandlerWithMalformedJson : DelegatingHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request,
+        CancellationToken cancellationToken)
+    {
+        var content = new StringContent("{ invalid json }");
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = content });
+    }
+}
+
+/// <summary>
+/// DelegatingHandler that returns a JSON array root for testing unsupported root types.
+/// </summary>
+internal sealed class LoopbackHandlerWithArray : DelegatingHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request,
+        CancellationToken cancellationToken)
+    {
+        var content = new StringContent("[{\"id\": 1, \"name\": \"Item\"}]");
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = content });
+    }
+}
