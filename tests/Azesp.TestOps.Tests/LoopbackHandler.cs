@@ -111,21 +111,6 @@ internal sealed class LoopbackHandlerWithMalformedJson : DelegatingHandler
 }
 
 /// <summary>
-/// DelegatingHandler that returns a JSON array root for testing unsupported root types.
-/// </summary>
-internal sealed class LoopbackHandlerWithArray : DelegatingHandler
-{
-    protected override Task<HttpResponseMessage> SendAsync(
-        HttpRequestMessage request,
-        CancellationToken cancellationToken)
-    {
-        var content = new StringContent("[{\"id\": 1, \"name\": \"Item\"}]");
-        content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
-        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = content });
-    }
-}
-
-/// <summary>
 /// DelegatingHandler that simulates delayed responses for timeout testing.
 /// Respects CancellationToken to allow deterministic cancellation testing.
 /// </summary>
@@ -142,11 +127,105 @@ internal sealed class LoopbackHandlerWithDelay : DelegatingHandler
         HttpRequestMessage request,
         CancellationToken cancellationToken)
     {
-        // Use Task.Delay with cancellation token - no Thread.Sleep
         await Task.Delay(_delay, cancellationToken).ConfigureAwait(false);
-
-        var content = new StringContent("{\"id\": 1, \"name\": \"Delayed Response\"}");
+        var content = new StringContent("""{ "id": 1, "name": "Delayed Response" }""");
         content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = content };
+    }
+}
+
+/// <summary>
+/// DelegatingHandler that supports all standard HTTP methods for testing.
+/// </summary>
+internal sealed class LoopbackHandlerWithAllMethods : DelegatingHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request,
+        CancellationToken cancellationToken)
+    {
+        var method = request.Method.ToString();
+        var json = "{ \"id\": 1, \"method\": \"" + method + "\" }";
+        var content = new StringContent(json);
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = content });
+    }
+}
+
+/// <summary>
+/// DelegatingHandler that returns a custom method response for testing.
+/// </summary>
+internal sealed class LoopbackHandlerWithCustomMethod : DelegatingHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request,
+        CancellationToken cancellationToken)
+    {
+        if (request.Method.Method == "CUSTOM")
+        {
+            var content = new StringContent("""{ "id": 1, "method": "CUSTOM" }""");
+            content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = content });
+        }
+        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
+    }
+}
+
+/// <summary>
+/// DelegatingHandler that returns a response with a null secret field.
+/// </summary>
+internal sealed class LoopbackHandlerWithNullSecret : DelegatingHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request,
+        CancellationToken cancellationToken)
+    {
+        var content = new StringContent("""{ "id": 1, "secret": null }""");
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = content });
+    }
+}
+
+/// <summary>
+/// DelegatingHandler that returns a JSON array root for testing unsupported root types.
+/// </summary>
+internal sealed class LoopbackHandlerWithArray : DelegatingHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request,
+        CancellationToken cancellationToken)
+    {
+        var content = new StringContent("""[{ "id": 1, "name": "Item" }]""");
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = content });
+    }
+}
+
+/// <summary>
+/// DelegatingHandler that returns a JSON scalar root for testing.
+/// </summary>
+internal sealed class LoopbackHandlerWithScalar : DelegatingHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request,
+        CancellationToken cancellationToken)
+    {
+        var content = new StringContent("\"scalar value\"");
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = content });
+    }
+}
+
+/// <summary>
+/// DelegatingHandler that returns a JSON null root for testing.
+/// </summary>
+internal sealed class LoopbackHandlerWithNull : DelegatingHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request,
+        CancellationToken cancellationToken)
+    {
+        var content = new StringContent("null");
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = content });
     }
 }

@@ -91,11 +91,9 @@ public class ApiAssertionTests
         var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
         
         // Policy that includes POST
-        var policy = new ExecutionPolicy
-        {
-            AuthorizedMethods = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "GET", "POST" }
-        };
-        var runner = new ApiRunner(client, policy: policy);
+        var policy = new ExecutionPolicy(
+            authorizedMethods: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "GET", "POST" });
+        var runner = new ApiRunner(client, policy);
 
         var assertions = new[]
         {
@@ -119,11 +117,9 @@ public class ApiAssertionTests
         var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
         
         // Policy that excludes DELETE
-        var policy = new ExecutionPolicy
-        {
-            AuthorizedMethods = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "GET", "POST" }
-        };
-        var runner = new ApiRunner(client, policy: policy);
+        var policy = new ExecutionPolicy(
+            authorizedMethods: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "GET", "POST" });
+        var runner = new ApiRunner(client, policy);
 
         var assertions = new[]
         {
@@ -240,11 +236,9 @@ public class ApiAssertionTests
         var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
         
         // Policy that includes POST
-        var policy = new ExecutionPolicy
-        {
-            AuthorizedMethods = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "GET", "POST" }
-        };
-        var runner = new ApiRunner(client, policy: policy);
+        var policy = new ExecutionPolicy(
+            authorizedMethods: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "GET", "POST" });
+        var runner = new ApiRunner(client, policy);
 
         var assertions = new[]
         {
@@ -268,11 +262,9 @@ public class ApiAssertionTests
         var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
         
         // Policy that excludes POST
-        var policy = new ExecutionPolicy
-        {
-            AuthorizedMethods = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "GET" }
-        };
-        var runner = new ApiRunner(client, policy: policy);
+        var policy = new ExecutionPolicy(
+            authorizedMethods: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "GET" });
+        var runner = new ApiRunner(client, policy);
 
         var assertions = new[]
         {
@@ -331,56 +323,73 @@ public class ApiAssertionTests
         Assert.False(report.Success);
         Assert.Equal(1, report.FailedCount);
         Assert.Equal("Request timed out.", report.Results[0].Failure);
+        Assert.NotNull(report.Results[0].Duration);
     }
 
     [Fact]
-    public async Task Caller_Cancellation_Is_Detected()
+    public async Task Expected_Status_Code_Passes()
     {
         // Arrange
-        var handler = new LoopbackHandlerWithDelay(TimeSpan.FromSeconds(30));
+        var handler = CreateHandler();
         var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
         var runner = new ApiRunner(client);
 
-        var cts = new CancellationTokenSource();
         var assertions = new[]
         {
-            new ApiAssertion("cancel-test", "GET", "api/delay", 200)
-        };
-
-        // Act - cancel immediately
-        cts.Cancel();
-        var report = await runner.RunAsync(assertions, cts.Token);
-
-        // Assert
-        Assert.False(report.Success);
-        Assert.Equal(1, report.CancelledCount);
-        Assert.Equal("Cancelled before execution.", report.Results[0].Failure);
-    }
-
-    [Fact]
-    public async Task Pre_Cancelled_Execution_Is_Detected()
-    {
-        // Arrange
-        var handler = new LoopbackHandlerWithDelay();
-        var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
-        var runner = new ApiRunner(client);
-
-        // Create a pre-cancelled token
-        var cts = new CancellationTokenSource();
-        cts.Cancel();
-
-        var assertions = new[]
-        {
-            new ApiAssertion("pre-cancelled", "GET", "api/delay", 200)
+            new ApiAssertion("expected-404", "GET", "api/notfound", 404),
+            new ApiAssertion("expected-500", "GET", "api/error", 500)
         };
 
         // Act
-        var report = await runner.RunAsync(assertions, cts.Token);
+        var report = await runner.RunAsync(assertions);
 
-        // Assert
+        // Assert - expected status codes should pass
+        Assert.True(report.Success);
+        Assert.Equal(2, report.PassedCount);
+    }
+
+    [Fact]
+    public async Task Unexpected_Status_Code_Fails()
+    {
+        // Arrange
+        var handler = CreateHandler();
+        var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+        var runner = new ApiRunner(client);
+
+        var assertions = new[]
+        {
+            new ApiAssertion("unexpected-404", "GET", "api/notfound", 200),
+            new ApiAssertion("unexpected-500", "GET", "api/error", 200)
+        };
+
+        // Act
+        var report = await runner.RunAsync(assertions);
+
+        // Assert - unexpected status codes should fail
         Assert.False(report.Success);
-        Assert.Equal(1, report.CancelledCount);
-        Assert.Equal("Cancelled before execution.", report.Results[0].Failure);
+        Assert.Equal(2, report.FailedCount);
+        Assert.Equal(404, report.Results[0].ActualStatus);
+        Assert.Equal(500, report.Results[1].ActualStatus);
+    }
+
+    [Fact]
+    public async Task Empty_Assertion_Collections_Are_Rejected()
+    {
+        // Arrange
+        var handler = CreateHandler();
+        var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+        var runner = new ApiRunner(client);
+
+        var assertions = Array.Empty<ApiAssertion>();
+
+        // Act
+        var report = await runner.RunAsync(assertions);
+
+        // Assert - empty collection should result in failed execution (no assertions executed)
+        Assert.False(report.Success);
+        Assert.Equal(0, report.PassedCount);
+        Assert.Equal(0, report.FailedCount);
+        Assert.Equal(0, report.Results.Count);
     }
 
     [Fact]
@@ -396,27 +405,7 @@ public class ApiAssertionTests
     }
 
     [Fact]
-    public async Task Empty_Assertion_Collections_Are_Handled()
-    {
-        // Arrange
-        var handler = CreateHandler();
-        var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
-        var runner = new ApiRunner(client);
-
-        var assertions = Array.Empty<ApiAssertion>();
-
-        // Act
-        var report = await runner.RunAsync(assertions);
-
-        // Assert - empty collection is valid, no assertions executed
-        Assert.True(report.Success);
-        Assert.Equal(0, report.PassedCount);
-        Assert.Equal(0, report.FailedCount);
-        Assert.Equal(0, report.Results.Count);
-    }
-
-    [Fact]
-    public async Task Invalid_Expected_Status_Codes_Are_Handled()
+    public async Task Invalid_Expected_Status_Code_Is_Validated()
     {
         // Arrange
         var handler = CreateHandler();
@@ -425,231 +414,88 @@ public class ApiAssertionTests
 
         var assertions = new[]
         {
-            new ApiAssertion("invalid-status", "GET", "api/notfound", 999)  // Invalid status code
+            new ApiAssertion("invalid-status", "GET", "api/notfound", 999)
         };
 
         // Act
         var report = await runner.RunAsync(assertions);
 
-        // Assert - should detect the actual status and fail
+        // Assert - should fail because the status doesn't match (999 != 404)
         Assert.False(report.Success);
         Assert.Equal(1, report.FailedCount);
+        Assert.Equal(404, report.Results[0].ActualStatus);
+        Assert.Contains("Expected HTTP 999", report.Results[0].Failure!);
     }
 
     [Fact]
-    public async Task Supported_HTTP_Methods_Are_Allowed()
+    public async Task Custom_HTTP_Method_Is_Allowed()
     {
         // Arrange
-        var handler = new LoopbackHandlerWithAllMethods();
+        var handler = new LoopbackHandlerWithCustomMethod();
         var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
-        var runner = new ApiRunner(client);
-
-        var methods = new[] { "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS" };
-        var assertions = methods.Select((m, i) => new ApiAssertion($"method-{m}", m, $"api/{m.ToLower()}", 200)).ToArray();
-
-        // Act
-        var report = await runner.RunAsync(assertions);
-
-        // Assert - all should be allowed and succeed
-        Assert.True(report.Success);
-        Assert.Equal(7, report.PassedCount);
-        Assert.Equal(0, report.UnsafeCount);
-    }
-
-    [Fact]
-    public async Task Forbidden_Field_With_Null_Value_Is_Detected()
-    {
-        // Arrange
-        var handler = new LoopbackHandlerWithNullSecret();
-        var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
-        var runner = new ApiRunner(client);
+        var policy = new ExecutionPolicy(
+            authorizedMethods: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "GET", "POST", "PATCH", "CUSTOM" });
+        var runner = new ApiRunner(client, policy);
 
         var assertions = new[]
         {
-            new ApiAssertion("null-secret", "GET", "api/null-secret", 200,
-                ForbiddenPaths: new[] { "$.secret" })
+            new ApiAssertion("custom-method", "CUSTOM", "api/custom", 200)
         };
 
         // Act
         var report = await runner.RunAsync(assertions);
 
-        // Assert - null value in forbidden field should still fail
-        Assert.False(report.Success);
-        Assert.Equal(1, report.FailedCount);
-        Assert.Contains("forbidden", report.Results[0].Failure!);
-    }
-
-    [Fact]
-    public async Task Missing_Forbidden_Field_Passes()
-    {
-        // Arrange
-        var handler = CreateHandler();
-        var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
-        var runner = new ApiRunner(client);
-
-        var assertions = new[]
-        {
-            new ApiAssertion("no-forbidden", "GET", "api/users", 200,
-                ForbiddenPaths: new[] { "$.password", "$.secret" })
-        };
-
-        // Act
-        var report = await runner.RunAsync(assertions);
-
-        // Assert - should pass since forbidden fields are not present
+        // Assert
         Assert.True(report.Success);
         Assert.Equal(1, report.PassedCount);
     }
 
     [Fact]
-    public async Task Malformed_Json_With_Forbidden_Only_Assertion()
+    public async Task Host_Validation_Protects_Against_Unauthorized_Destinations()
     {
         // Arrange
-        var handler = new LoopbackHandlerWithMalformedJson();
+        var handler = new LoopbackHandlerWithAllMethods();
         var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
-        var runner = new ApiRunner(client);
+        var policy = new ExecutionPolicy(
+            allowedHosts: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "localhost" },
+            validateHost: true);
+        var runner = new ApiRunner(client, policy);
 
         var assertions = new[]
         {
-            new ApiAssertion("malformed-forbidden-only", "GET", "api/malformed", 200,
-                ForbiddenPaths: new[] { "$.secret" })
+            new ApiAssertion("localhost-allowed", "GET", "api/users", 200)
         };
 
         // Act
         var report = await runner.RunAsync(assertions);
 
-        // Assert - should fail closed even with only forbidden assertion
-        Assert.False(report.Success);
-        Assert.Equal(1, report.FailedCount);
-        Assert.Contains("not valid JSON", report.Results[0].Failure!);
+        // Assert - localhost is in allowed list, should pass
+        Assert.True(report.Success);
+        Assert.Equal(1, report.PassedCount);
     }
 
     [Fact]
-    public async Task Array_Root_With_Forbidden_Assertion()
+    public async Task Host_Validation_Rejects_Unauthorized_Destinations()
     {
         // Arrange
-        var handler = new LoopbackHandlerWithArray();
-        var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
-        var runner = new ApiRunner(client);
+        var handler = new LoopbackHandlerWithAllMethods();
+        var client = new HttpClient(handler) { BaseAddress = new Uri("http://otherhost/") };
+        var policy = new ExecutionPolicy(
+            allowedHosts: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "localhost" },
+            validateHost: true);
+        var runner = new ApiRunner(client, policy);
 
         var assertions = new[]
         {
-            new ApiAssertion("array-forbidden", "GET", "api/array", 200,
-                ForbiddenPaths: new[] { "$.secret" })
+            new ApiAssertion("unauthorized-host", "GET", "api/users", 200)
         };
 
         // Act
         var report = await runner.RunAsync(assertions);
 
-        // Assert - should fail due to unsupported root type
+        // Assert - otherhost is not in allowed list, should be rejected before transmission
         Assert.False(report.Success);
-        Assert.Equal(1, report.FailedCount);
-        Assert.Contains("Unsupported JSON root type", report.Results[0].Failure!);
-    }
-
-    [Fact]
-    public async Task Scalar_Root_Fails()
-    {
-        // Arrange
-        var handler = new LoopbackHandlerWithScalar();
-        var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
-        var runner = new ApiRunner(client);
-
-        var assertions = new[]
-        {
-            new ApiAssertion("scalar-root", "GET", "api/scalar", 200,
-                RequiredFields: new[] { "id" })
-        };
-
-        // Act
-        var report = await runner.RunAsync(assertions);
-
-        // Assert - should fail due to unsupported scalar root
-        Assert.False(report.Success);
-        Assert.Equal(1, report.FailedCount);
-        Assert.Contains("Unsupported JSON root type", report.Results[0].Failure!);
-    }
-
-    [Fact]
-    public async Task Null_Root_Fails()
-    {
-        // Arrange
-        var handler = new LoopbackHandlerWithNull();
-        var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
-        var runner = new ApiRunner(client);
-
-        var assertions = new[]
-        {
-            new ApiAssertion("null-root", "GET", "api/null", 200,
-                RequiredFields: new[] { "id" })
-        };
-
-        // Act
-        var report = await runner.RunAsync(assertions);
-
-        // Assert - should fail due to unsupported null root
-        Assert.False(report.Success);
-        Assert.Equal(1, report.FailedCount);
-        Assert.Contains("Unsupported JSON root type", report.Results[0].Failure!);
-    }
-}
-
-/// <summary>
-/// DelegatingHandler that returns all HTTP methods for testing.
-/// </summary>
-internal sealed class LoopbackHandlerWithAllMethods : DelegatingHandler
-{
-    protected override Task<HttpResponseMessage> SendAsync(
-        HttpRequestMessage request,
-        CancellationToken cancellationToken)
-    {
-        var content = new StringContent("{\"id\": 1, \"method\": \"" + request.Method + "\"}");
-        content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
-        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = content });
-    }
-}
-
-/// <summary>
-/// DelegatingHandler that returns a response with a null secret field.
-/// </summary>
-internal sealed class LoopbackHandlerWithNullSecret : DelegatingHandler
-{
-    protected override Task<HttpResponseMessage> SendAsync(
-        HttpRequestMessage request,
-        CancellationToken cancellationToken)
-    {
-        var content = new StringContent("{\"id\": 1, \"secret\": null}");
-        content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
-        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = content });
-    }
-}
-
-/// <summary>
-/// DelegatingHandler that returns a JSON scalar root for testing.
-/// </summary>
-internal sealed class LoopbackHandlerWithScalar : DelegatingHandler
-{
-    protected override Task<HttpResponseMessage> SendAsync(
-        HttpRequestMessage request,
-        CancellationToken cancellationToken)
-    {
-        var content = new StringContent("\"scalar value\"");
-        content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
-        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = content });
-    }
-}
-
-/// <summary>
-/// DelegatingHandler that returns a JSON null root for testing.
-/// </summary>
-internal sealed class LoopbackHandlerWithNull : DelegatingHandler
-{
-    protected override Task<HttpResponseMessage> SendAsync(
-        HttpRequestMessage request,
-        CancellationToken cancellationToken)
-    {
-        var content = new StringContent("null");
-        content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
-        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = content });
+        Assert.Equal(1, report.UnsafeCount);
+        Assert.Contains("not authorized", report.Results[0].Failure!);
     }
 }

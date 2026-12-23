@@ -14,44 +14,79 @@ namespace Azesp.TestOps;
 public sealed class ExecutionPolicy
 {
     /// <summary>
-    /// Gets or sets the HTTP methods that are authorized for execution.
+    /// Gets the authorized HTTP methods. Immutable set.
     /// Defaults to GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS.
     /// </summary>
-    public HashSet<string> AuthorizedMethods { get; set; } = new(StringComparer.OrdinalIgnoreCase)
-        { "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS" };
+    public IReadOnlySet<string> AuthorizedMethods { get; }
 
     /// <summary>
-    /// Gets or sets a value indicating whether redirects are allowed.
-    /// Defaults to true.
+    /// Gets the allowed destination hosts. Null means all hosts are allowed.
     /// </summary>
-    public bool AllowRedirects { get; set; } = true;
+    public IReadOnlySet<string>? AllowedHosts { get; }
 
     /// <summary>
-    /// Gets or sets the allowed destination hosts. Null means all hosts are allowed.
-    /// </summary>
-    public HashSet<string>? AllowedHosts { get; set; }
-
-    /// <summary>
-    /// Gets or sets a value indicating whether to validate destination hosts.
+    /// Gets a value indicating whether to validate destination hosts.
     /// When true, requests to hosts not in AllowedHosts will fail.
     /// </summary>
-    public bool ValidateHost { get; set; } = false;
+    public bool ValidateHost { get; }
+
+    private readonly HashSet<string> _authorizedMethods;
+    private readonly HashSet<string>? _allowedHosts;
 
     /// <summary>
-    /// Gets or sets the allowed HTTP methods as a comma-separated string.
+    /// Creates a new execution policy with default settings.
+    /// All standard HTTP methods are authorized by default.
     /// </summary>
-    public string? AuthorizedMethodsString
+    public ExecutionPolicy()
     {
-        get => AuthorizedMethods != null ? string.Join(",", AuthorizedMethods) : null;
-        set
-        {
-            if (!string.IsNullOrWhiteSpace(value))
-            {
-                AuthorizedMethods = new HashSet<string>(
-                    value.Split(',').Select(m => m.Trim()).Where(m => !string.IsNullOrEmpty(m)),
-                    StringComparer.OrdinalIgnoreCase);
-            }
-        }
+        _authorizedMethods = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            { "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS" };
+        AuthorizedMethods = _authorizedMethods.AsReadOnly();
+        AllowedHosts = null;
+        ValidateHost = false;
+    }
+
+    /// <summary>
+    /// Creates a new execution policy with the specified authorized methods.
+    /// </summary>
+    /// <param name="authorizedMethods">The HTTP methods to authorize. Null or empty means all methods authorized.</param>
+    /// <param name="allowedHosts">The allowed destination hosts. Null means all hosts are allowed.</param>
+    /// <param name="validateHost">If true, validate that request hosts are in AllowedHosts.</param>
+    public ExecutionPolicy(
+        IReadOnlySet<string>? authorizedMethods = null,
+        IReadOnlySet<string>? allowedHosts = null,
+        bool validateHost = false)
+    {
+        _authorizedMethods = authorizedMethods != null
+            ? new HashSet<string>(authorizedMethods.Where(m => !string.IsNullOrEmpty(m)), StringComparer.OrdinalIgnoreCase)
+            : new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                { "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS" };
+        AuthorizedMethods = _authorizedMethods.AsReadOnly();
+        _allowedHosts = allowedHosts?.Where(h => !string.IsNullOrEmpty(h)).Select(h => h!.Trim().ToLowerInvariant()).ToHashSet();
+        AllowedHosts = _allowedHosts?.AsReadOnly();
+        ValidateHost = validateHost;
+    }
+
+    /// <summary>
+    /// Validates that the specified method is authorized.
+    /// </summary>
+    /// <param name="method">The HTTP method to validate.</param>
+    /// <returns>True if authorized, false otherwise.</returns>
+    public bool IsMethodAuthorized(string method)
+    {
+        return _authorizedMethods.Contains(method);
+    }
+
+    /// <summary>
+    /// Validates that the specified URI host is authorized.
+    /// </summary>
+    /// <param name="host">The host to validate.</param>
+    /// <returns>True if authorized or no host validation enabled, false otherwise.</returns>
+    public bool IsHostAuthorized(string host)
+    {
+        if (_allowedHosts == null || !_allowedHosts.Any())
+            return true;
+        return _allowedHosts.Contains(host.ToLowerInvariant());
     }
 }
 
@@ -100,6 +135,17 @@ public sealed class ApiRunner
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(assertions);
+        
+        // Reject empty assertion collections
+        if (assertions.Count == 0)
+        {
+            return new RunReport(
+                Success: false,
+                Results: Array.Empty<AssertionResult>(),
+                StartedAt: DateTimeOffset.UtcNow,
+                CompletedAt: DateTimeOffset.UtcNow);
+        }
+        
         var start = DateTimeOffset.UtcNow;
         var results = new List<AssertionResult>();
 
