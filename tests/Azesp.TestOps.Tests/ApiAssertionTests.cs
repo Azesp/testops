@@ -29,7 +29,7 @@ public class ApiAssertionTests
         };
 
         // Act
-        var report = await runner.RunAsync(assertions);
+        var report = await runner.RunAsync(assertions, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.True(report.Success);
@@ -52,7 +52,7 @@ public class ApiAssertionTests
         };
 
         // Act
-        var report = await runner.RunAsync(assertions);
+        var report = await runner.RunAsync(assertions, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(report.Success);
@@ -75,7 +75,7 @@ public class ApiAssertionTests
         };
 
         // Act
-        var report = await runner.RunAsync(assertions);
+        var report = await runner.RunAsync(assertions, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(report.Success);
@@ -101,7 +101,7 @@ public class ApiAssertionTests
         };
 
         // Act
-        var report = await runner.RunAsync(assertions);
+        var report = await runner.RunAsync(assertions, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.True(report.Success);
@@ -127,7 +127,7 @@ public class ApiAssertionTests
         };
 
         // Act
-        var report = await runner.RunAsync(assertions);
+        var report = await runner.RunAsync(assertions, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(report.Success);
@@ -149,7 +149,7 @@ public class ApiAssertionTests
         };
 
         // Act
-        var report = await runner.RunAsync(assertions);
+        var report = await runner.RunAsync(assertions, TestContext.Current.CancellationToken);
         var json = RunReportSerializer.Serialize(report);
         var restored = RunReportSerializer.Deserialize(json);
 
@@ -174,7 +174,7 @@ public class ApiAssertionTests
         };
 
         // Act
-        var report = await runner.RunAsync(assertions);
+        var report = await runner.RunAsync(assertions, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(report.Success);
@@ -197,7 +197,7 @@ public class ApiAssertionTests
         };
 
         // Act
-        var report = await runner.RunAsync(assertions);
+        var report = await runner.RunAsync(assertions, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(report.Success);
@@ -220,7 +220,7 @@ public class ApiAssertionTests
         };
 
         // Act
-        var report = await runner.RunAsync(assertions);
+        var report = await runner.RunAsync(assertions, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(report.Success);
@@ -246,7 +246,7 @@ public class ApiAssertionTests
         };
 
         // Act
-        var report = await runner.RunAsync(assertions);
+        var report = await runner.RunAsync(assertions, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.True(report.Success);
@@ -272,7 +272,7 @@ public class ApiAssertionTests
         };
 
         // Act
-        var report = await runner.RunAsync(assertions);
+        var report = await runner.RunAsync(assertions, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(report.Success);
@@ -295,7 +295,7 @@ public class ApiAssertionTests
         };
 
         // Act
-        var report = await runner.RunAsync(assertions);
+        var report = await runner.RunAsync(assertions, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(report.Success);
@@ -317,7 +317,7 @@ public class ApiAssertionTests
         };
 
         // Act
-        var report = await runner.RunAsync(assertions);
+        var report = await runner.RunAsync(assertions, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.False(report.Success);
@@ -341,7 +341,7 @@ public class ApiAssertionTests
         };
 
         // Act
-        var report = await runner.RunAsync(assertions);
+        var report = await runner.RunAsync(assertions, TestContext.Current.CancellationToken);
 
         // Assert - expected status codes should pass
         Assert.True(report.Success);
@@ -363,7 +363,7 @@ public class ApiAssertionTests
         };
 
         // Act
-        var report = await runner.RunAsync(assertions);
+        var report = await runner.RunAsync(assertions, TestContext.Current.CancellationToken);
 
         // Assert - unexpected status codes should fail
         Assert.False(report.Success);
@@ -383,13 +383,13 @@ public class ApiAssertionTests
         var assertions = Array.Empty<ApiAssertion>();
 
         // Act
-        var report = await runner.RunAsync(assertions);
+        var report = await runner.RunAsync(assertions, TestContext.Current.CancellationToken);
 
         // Assert - empty collection should result in failed execution (no assertions executed)
         Assert.False(report.Success);
         Assert.Equal(0, report.PassedCount);
         Assert.Equal(0, report.FailedCount);
-        Assert.Equal(0, report.Results.Count);
+        Assert.Empty(report.Results);
     }
 
     [Fact]
@@ -401,7 +401,7 @@ public class ApiAssertionTests
         using var runner = new ApiRunner(client);
 
         // Act & Assert - null collection should throw
-        await Assert.ThrowsAsync<ArgumentNullException>(() => runner.RunAsync(null!));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => runner.RunAsync(null!, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -418,7 +418,7 @@ public class ApiAssertionTests
         };
 
         // Act
-        var report = await runner.RunAsync(assertions);
+        var report = await runner.RunAsync(assertions, TestContext.Current.CancellationToken);
 
         // Assert - should fail because the status doesn't match (999 != 404)
         Assert.False(report.Success);
@@ -443,7 +443,7 @@ public class ApiAssertionTests
         };
 
         // Act
-        var report = await runner.RunAsync(assertions);
+        var report = await runner.RunAsync(assertions, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.True(report.Success);
@@ -467,7 +467,7 @@ public class ApiAssertionTests
         };
 
         // Act
-        var report = await runner.RunAsync(assertions);
+        var report = await runner.RunAsync(assertions, TestContext.Current.CancellationToken);
 
         // Assert - localhost is in allowed list, should pass
         Assert.True(report.Success);
@@ -491,7 +491,7 @@ public class ApiAssertionTests
         };
 
         // Act
-        var report = await runner.RunAsync(assertions);
+        var report = await runner.RunAsync(assertions, TestContext.Current.CancellationToken);
 
         // Assert - otherhost is not in allowed list, should be rejected before transmission
         Assert.False(report.Success);

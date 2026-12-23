@@ -42,7 +42,7 @@ public class PolicyTests
     {
         var probe = new Probe();
         using var runner = Create(probe, new ExecutionPolicy(new HashSet<string> { method }));
-        Assert.True((await runner.RunAsync([new("request", method, "api", 200)])).Success);
+        Assert.True((await runner.RunAsync([new("request", method, "api", 200)], TestContext.Current.CancellationToken)).Success);
         Assert.Equal(method, Assert.Single(probe.Calls));
     }
 
@@ -60,7 +60,7 @@ public class PolicyTests
     {
         var probe = new Probe();
         using var runner = Create(probe);
-        Assert.False((await runner.RunAsync([new("request", method, path, 200, [field])])).Success);
+        Assert.False((await runner.RunAsync([new("request", method, path, 200, [field])], TestContext.Current.CancellationToken)).Success);
         Assert.Empty(probe.Calls);
     }
 
@@ -71,7 +71,7 @@ public class PolicyTests
     {
         var probe = new Probe();
         using var runner = Create(probe, origin: origin);
-        Assert.Equal(1, (await runner.RunAsync([new("fixture", "GET", "api", 200)])).UnsafeCount);
+        Assert.Equal(1, (await runner.RunAsync([new("fixture", "GET", "api", 200)], TestContext.Current.CancellationToken)).UnsafeCount);
         Assert.Empty(probe.Calls);
     }
 
@@ -80,7 +80,7 @@ public class PolicyTests
     {
         var probe = new Probe(status: 302);
         using var runner = Create(probe);
-        Assert.False((await runner.RunAsync([new("case", "GET", "api", 302)])).Success);
+        Assert.False((await runner.RunAsync([new("case", "GET", "api", 302)], TestContext.Current.CancellationToken)).Success);
         Assert.Single(probe.Calls);
     }
 
@@ -94,7 +94,7 @@ public class PolicyTests
     public async Task ForbiddenOnlyFailsClosed(string body)
     {
         using var runner = Create(new Probe(body));
-        Assert.False((await runner.RunAsync([new("private-marker", "GET", "api", 200, ForbiddenPaths: ["$.user.secret"])])).Success);
+        Assert.False((await runner.RunAsync([new("private-marker", "GET", "api", 200, ForbiddenPaths: ["$.user.secret"])], TestContext.Current.CancellationToken)).Success);
     }
 
     [Theory, Trait("Description", "Reject incorrect catalog values even with HTTP success and matching property names.")]
@@ -111,7 +111,7 @@ public class PolicyTests
             ["$.product.id"] = JsonSerializer.SerializeToElement(1),
             ["product.name"] = JsonSerializer.SerializeToElement("Desk")
         };
-        Assert.Equal(success, (await runner.RunAsync([new("product", "GET", "api", 200, ExpectedValues: expected)])).Success);
+        Assert.Equal(success, (await runner.RunAsync([new("product", "GET", "api", 200, ExpectedValues: expected)], TestContext.Current.CancellationToken)).Success);
     }
 
     [Theory, Trait("Description", "Caller cancellation stops dispatch before or during the first request.")]
@@ -138,7 +138,7 @@ public class PolicyTests
     public async Task SafeFailure()
     {
         using var runner = Create(new Probe("throw"));
-        var report = await runner.RunAsync([new("private-marker", "GET", "api", 200)]);
+        var report = await runner.RunAsync([new("private-marker", "GET", "api", 200)], TestContext.Current.CancellationToken);
         string json = RunReportSerializer.Serialize(report);
         Assert.DoesNotContain("private-marker", json);
         Assert.Equal(1, RunReportSerializer.Deserialize(json).FailedCount);
