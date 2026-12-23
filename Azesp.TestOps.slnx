@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/Azesp.TestOps/Azesp.TestOps.csproj"/>
+  <Project Path="tests/Azesp.TestOps.Tests/Azesp.TestOps.Tests.csproj"/>
+</Solution>

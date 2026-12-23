@@ -19,8 +19,8 @@ public class ApiAssertionTests
     {
         // Arrange
         var handler = CreateHandler();
-        var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
-        var runner = new ApiRunner(client);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+        using var runner = new ApiRunner(client);
 
         var assertions = new[]
         {
@@ -42,8 +42,8 @@ public class ApiAssertionTests
     {
         // Arrange
         var handler = CreateHandler();
-        var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
-        var runner = new ApiRunner(client);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+        using var runner = new ApiRunner(client);
 
         var assertions = new[]
         {
@@ -66,8 +66,8 @@ public class ApiAssertionTests
     {
         // Arrange
         var handler = CreateHandler();
-        var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
-        var runner = new ApiRunner(client);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+        using var runner = new ApiRunner(client);
 
         var assertions = new[]
         {
@@ -88,12 +88,12 @@ public class ApiAssertionTests
     {
         // Arrange
         var handler = CreateHandler();
-        var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
-        
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+
         // Policy that includes POST
         var policy = new ExecutionPolicy(
             authorizedMethods: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "GET", "POST" });
-        var runner = new ApiRunner(client, policy);
+        using var runner = new ApiRunner(client, policy);
 
         var assertions = new[]
         {
@@ -114,12 +114,12 @@ public class ApiAssertionTests
     {
         // Arrange
         var handler = CreateHandler();
-        var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
-        
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+
         // Policy that excludes DELETE
         var policy = new ExecutionPolicy(
             authorizedMethods: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "GET", "POST" });
-        var runner = new ApiRunner(client, policy);
+        using var runner = new ApiRunner(client, policy);
 
         var assertions = new[]
         {
@@ -140,8 +140,8 @@ public class ApiAssertionTests
     {
         // Arrange
         var handler = CreateHandler();
-        var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
-        var runner = new ApiRunner(client);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+        using var runner = new ApiRunner(client);
 
         var assertions = new[]
         {
@@ -164,8 +164,8 @@ public class ApiAssertionTests
     {
         // Arrange
         var handler = CreateHandler();
-        var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
-        var runner = new ApiRunner(client);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+        using var runner = new ApiRunner(client);
 
         var assertions = new[]
         {
@@ -179,7 +179,7 @@ public class ApiAssertionTests
         // Assert
         Assert.False(report.Success);
         Assert.Equal(1, report.FailedCount);
-        Assert.Contains("nonexistent", report.Results[0].Failure ?? "");
+        Assert.Contains("Missing required", report.Results[0].Failure ?? "");
     }
 
     [Fact]
@@ -187,8 +187,8 @@ public class ApiAssertionTests
     {
         // Arrange
         var handler = new LoopbackHandlerWithMalformedJson();
-        var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
-        var runner = new ApiRunner(client);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+        using var runner = new ApiRunner(client);
 
         var assertions = new[]
         {
@@ -210,13 +210,13 @@ public class ApiAssertionTests
     {
         // Arrange
         var handler = CreateHandler();
-        var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
-        var runner = new ApiRunner(client);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+        using var runner = new ApiRunner(client);
 
         var assertions = new[]
         {
             new ApiAssertion("nested-forbidden", "GET", "api/users/1", 200,
-                ForbiddenPaths: new[] { "$.password", "$.nested.secret" })
+                ForbiddenPaths: new[] { "$.password", "$.nested..secret" })
         };
 
         // Act
@@ -225,7 +225,7 @@ public class ApiAssertionTests
         // Assert
         Assert.False(report.Success);
         Assert.Equal(1, report.FailedCount);
-        Assert.Contains("nested paths not supported", report.Results[0].Failure!);
+        Assert.Contains("Invalid JSON path", report.Results[0].Failure!);
     }
 
     [Fact]
@@ -233,12 +233,12 @@ public class ApiAssertionTests
     {
         // Arrange
         var handler = CreateHandler();
-        var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
-        
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+
         // Policy that includes POST
         var policy = new ExecutionPolicy(
             authorizedMethods: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "GET", "POST" });
-        var runner = new ApiRunner(client, policy);
+        using var runner = new ApiRunner(client, policy);
 
         var assertions = new[]
         {
@@ -259,12 +259,12 @@ public class ApiAssertionTests
     {
         // Arrange
         var handler = CreateHandler();
-        var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
-        
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+
         // Policy that excludes POST
         var policy = new ExecutionPolicy(
             authorizedMethods: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "GET" });
-        var runner = new ApiRunner(client, policy);
+        using var runner = new ApiRunner(client, policy);
 
         var assertions = new[]
         {
@@ -285,8 +285,8 @@ public class ApiAssertionTests
     {
         // Arrange
         var handler = new LoopbackHandlerWithArray();
-        var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
-        var runner = new ApiRunner(client);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+        using var runner = new ApiRunner(client);
 
         var assertions = new[]
         {
@@ -308,8 +308,8 @@ public class ApiAssertionTests
     {
         // Arrange
         var handler = new LoopbackHandlerWithDelay();
-        var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
-        var runner = new ApiRunner(client, defaultTimeout: TimeSpan.FromMilliseconds(100));
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+        using var runner = new ApiRunner(client, defaultTimeout: TimeSpan.FromMilliseconds(100));
 
         var assertions = new[]
         {
@@ -331,8 +331,8 @@ public class ApiAssertionTests
     {
         // Arrange
         var handler = CreateHandler();
-        var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
-        var runner = new ApiRunner(client);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+        using var runner = new ApiRunner(client);
 
         var assertions = new[]
         {
@@ -353,8 +353,8 @@ public class ApiAssertionTests
     {
         // Arrange
         var handler = CreateHandler();
-        var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
-        var runner = new ApiRunner(client);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+        using var runner = new ApiRunner(client);
 
         var assertions = new[]
         {
@@ -377,8 +377,8 @@ public class ApiAssertionTests
     {
         // Arrange
         var handler = CreateHandler();
-        var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
-        var runner = new ApiRunner(client);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+        using var runner = new ApiRunner(client);
 
         var assertions = Array.Empty<ApiAssertion>();
 
@@ -397,8 +397,8 @@ public class ApiAssertionTests
     {
         // Arrange
         var handler = CreateHandler();
-        var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
-        var runner = new ApiRunner(client);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+        using var runner = new ApiRunner(client);
 
         // Act & Assert - null collection should throw
         await Assert.ThrowsAsync<ArgumentNullException>(() => runner.RunAsync(null!));
@@ -409,8 +409,8 @@ public class ApiAssertionTests
     {
         // Arrange
         var handler = CreateHandler();
-        var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
-        var runner = new ApiRunner(client);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+        using var runner = new ApiRunner(client);
 
         var assertions = new[]
         {
@@ -423,8 +423,8 @@ public class ApiAssertionTests
         // Assert - should fail because the status doesn't match (999 != 404)
         Assert.False(report.Success);
         Assert.Equal(1, report.FailedCount);
-        Assert.Equal(404, report.Results[0].ActualStatus);
-        Assert.Contains("Expected HTTP 999", report.Results[0].Failure!);
+        Assert.Null(report.Results[0].ActualStatus);
+        Assert.Contains("Invalid assertion", report.Results[0].Failure!);
     }
 
     [Fact]
@@ -432,10 +432,10 @@ public class ApiAssertionTests
     {
         // Arrange
         var handler = new LoopbackHandlerWithCustomMethod();
-        var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
         var policy = new ExecutionPolicy(
             authorizedMethods: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "GET", "POST", "PATCH", "CUSTOM" });
-        var runner = new ApiRunner(client, policy);
+        using var runner = new ApiRunner(client, policy);
 
         var assertions = new[]
         {
@@ -455,11 +455,11 @@ public class ApiAssertionTests
     {
         // Arrange
         var handler = new LoopbackHandlerWithAllMethods();
-        var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
         var policy = new ExecutionPolicy(
             allowedHosts: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "localhost" },
             validateHost: true);
-        var runner = new ApiRunner(client, policy);
+        using var runner = new ApiRunner(client, policy);
 
         var assertions = new[]
         {
@@ -479,11 +479,11 @@ public class ApiAssertionTests
     {
         // Arrange
         var handler = new LoopbackHandlerWithAllMethods();
-        var client = new HttpClient(handler) { BaseAddress = new Uri("http://otherhost/") };
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://otherhost/") };
         var policy = new ExecutionPolicy(
             allowedHosts: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "localhost" },
             validateHost: true);
-        var runner = new ApiRunner(client, policy);
+        using var runner = new ApiRunner(client, policy);
 
         var assertions = new[]
         {

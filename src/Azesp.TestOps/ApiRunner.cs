@@ -1,332 +1,173 @@
-using System;
-using System.Collections.Generic;
-using System.Net.Http;
+using System.Diagnostics;
 using System.Text.Json;
-using System.Threading;
-using System.Threading.Tasks;
-using System.Linq;
+using System.Text.RegularExpressions;
+
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Azesp.TestOps.Tests")]
 
 namespace Azesp.TestOps;
 
-/// <summary>
-/// Configuration for execution policy that controls HTTP method, destination and redirect behavior.
-/// </summary>
+/// <summary>Method tokens are case sensitive. The configured base URI fixes scheme, host and port.</summary>
 public sealed class ExecutionPolicy
 {
-    /// <summary>
-    /// Gets the authorized HTTP methods. Immutable set.
-    /// Defaults to GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS.
-    /// </summary>
-    public IReadOnlySet<string> AuthorizedMethods { get; }
+    private readonly HashSet<string> _methods;
+    private readonly HashSet<string>? _hosts;
 
-    /// <summary>
-    /// Gets the allowed destination hosts. Null means all hosts are allowed.
-    /// </summary>
-    public IReadOnlySet<string>? AllowedHosts { get; }
-
-    /// <summary>
-    /// Gets a value indicating whether to validate destination hosts.
-    /// When true, requests to hosts not in AllowedHosts will fail.
-    /// </summary>
-    public bool ValidateHost { get; }
-
-    private readonly HashSet<string> _authorizedMethods;
-    private readonly HashSet<string>? _allowedHosts;
-
-    /// <summary>
-    /// Creates a new execution policy with default settings.
-    /// All standard HTTP methods are authorized by default.
-    /// </summary>
-    public ExecutionPolicy()
+    public ExecutionPolicy(IReadOnlySet<string>? authorizedMethods = null,
+        IReadOnlySet<string>? allowedHosts = null, bool validateHost = false)
     {
-        _authorizedMethods = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-            { "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS" };
-        AuthorizedMethods = _authorizedMethods.AsReadOnly();
-        AllowedHosts = null;
-        ValidateHost = false;
+        _methods = authorizedMethods is null ? ["GET"] : new(authorizedMethods, StringComparer.Ordinal);
+        _hosts = allowedHosts is null ? null : new(allowedHosts, StringComparer.OrdinalIgnoreCase);
+        if (validateHost && _hosts is null)
+            throw new ArgumentException("Explicit hosts required.");
     }
 
-    /// <summary>
-    /// Creates a new execution policy with the specified authorized methods.
-    /// </summary>
-    /// <param name="authorizedMethods">The HTTP methods to authorize. Null or empty means all methods authorized.</param>
-    /// <param name="allowedHosts">The allowed destination hosts. Null means all hosts are allowed.</param>
-    /// <param name="validateHost">If true, validate that request hosts are in AllowedHosts.</param>
-    public ExecutionPolicy(
-        IReadOnlySet<string>? authorizedMethods = null,
-        IReadOnlySet<string>? allowedHosts = null,
-        bool validateHost = false)
-    {
-        _authorizedMethods = authorizedMethods != null
-            ? new HashSet<string>(authorizedMethods.Where(m => !string.IsNullOrEmpty(m)), StringComparer.OrdinalIgnoreCase)
-            : new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-                { "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS" };
-        AuthorizedMethods = _authorizedMethods.AsReadOnly();
-        _allowedHosts = allowedHosts?.Where(h => !string.IsNullOrEmpty(h)).Select(h => h!.Trim().ToLowerInvariant()).ToHashSet();
-        AllowedHosts = _allowedHosts?.AsReadOnly();
-        ValidateHost = validateHost;
-    }
-
-    /// <summary>
-    /// Validates that the specified method is authorized.
-    /// </summary>
-    /// <param name="method">The HTTP method to validate.</param>
-    /// <returns>True if authorized, false otherwise.</returns>
-    public bool IsMethodAuthorized(string method)
-    {
-        return _authorizedMethods.Contains(method);
-    }
-
-    /// <summary>
-    /// Validates that the specified URI host is authorized.
-    /// </summary>
-    /// <param name="host">The host to validate.</param>
-    /// <returns>True if authorized or no host validation enabled, false otherwise.</returns>
-    public bool IsHostAuthorized(string host)
-    {
-        if (_allowedHosts == null || !_allowedHosts.Any())
-            return true;
-        return _allowedHosts.Contains(host.ToLowerInvariant());
-    }
+    internal bool Permits(string method, Uri origin) =>
+        _methods.Contains(method) && (_hosts?.Contains(origin.IdnHost) ?? origin.IsLoopback);
 }
 
-/// <summary>
-/// Executes <see cref="ApiAssertion"/> instances against a base URL using an injected <see cref="HttpClient"/>.
-/// Safe endpoint validation, status code checking, required field presence and forbidden path redaction
-/// are all performed without storing response body content.
-/// </summary>
-public sealed class ApiRunner
+public sealed class ApiRunner : IDisposable
 {
     private readonly HttpClient _client;
-    private readonly TimeSpan _defaultTimeout;
     private readonly ExecutionPolicy _policy;
+    private readonly TimeSpan _timeout;
 
-    /// <summary>
-    /// Creates a new ApiRunner with default execution policy.
-    /// All standard HTTP methods are authorized by default.
-    /// </summary>
-    /// <param name="client">The HTTP client to use for requests.</param>
-    /// <param name="defaultTimeout">Optional default timeout for requests. Defaults to 10 seconds.</param>
-    public ApiRunner(HttpClient client, TimeSpan? defaultTimeout = null)
-        : this(client, new ExecutionPolicy(), defaultTimeout)
+    public ApiRunner(Uri origin, ExecutionPolicy? policy = null, TimeSpan? defaultTimeout = null)
+        : this(new HttpClient(new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false,
+            UseCookies = false,
+            UseProxy = false
+        })
+        {
+            BaseAddress = origin,
+            Timeout = Timeout.InfiniteTimeSpan,
+            MaxResponseContentBufferSize = 1048576
+        }, policy, defaultTimeout)
     {
     }
 
-    /// <summary>
-    /// Creates a new ApiRunner with a custom execution policy.
-    /// </summary>
-    /// <param name="client">The HTTP client to use for requests.</param>
-    /// <param name="policy">The execution policy to apply. If null, default policy is used.</param>
-    /// <param name="defaultTimeout">Optional default timeout for requests. Defaults to 10 seconds.</param>
-    public ApiRunner(HttpClient client, ExecutionPolicy? policy, TimeSpan? defaultTimeout = null)
+    // Only the test assembly may inject a synthetic transport.
+    internal ApiRunner(HttpClient client, ExecutionPolicy? policy = null, TimeSpan? defaultTimeout = null)
     {
-        ArgumentNullException.ThrowIfNull(client);
         _client = client;
-        _defaultTimeout = defaultTimeout ?? TimeSpan.FromSeconds(10);
         _policy = policy ?? new ExecutionPolicy();
+        _timeout = defaultTimeout ?? TimeSpan.FromSeconds(10);
+        if (_timeout <= TimeSpan.Zero || _timeout > TimeSpan.FromMinutes(5))
+            throw new ArgumentOutOfRangeException(nameof(defaultTimeout));
     }
 
-    /// <summary>
-    /// Runs all assertions and returns a consolidated report.
-    /// Cancels remaining assertions when <paramref name="cancellationToken"/> is signalled.
-    /// </summary>
-    public async Task<RunReport> RunAsync(
-        IReadOnlyList<ApiAssertion> assertions,
+    public void Dispose() => _client.Dispose();
+
+    public async Task<RunReport> RunAsync(IReadOnlyList<ApiAssertion> assertions,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(assertions);
-        
-        // Reject empty assertion collections
-        if (assertions.Count == 0)
-        {
-            return new RunReport(
-                Success: false,
-                Results: Array.Empty<AssertionResult>(),
-                StartedAt: DateTimeOffset.UtcNow,
-                CompletedAt: DateTimeOffset.UtcNow);
-        }
-        
-        var start = DateTimeOffset.UtcNow;
+        var started = DateTimeOffset.UtcNow;
         var results = new List<AssertionResult>();
-
         foreach (var assertion in assertions)
         {
-            if (cancellationToken.IsCancellationRequested)
-            {
-                results.Add(new AssertionResult(assertion.Name, AssertionStatus.Cancelled,
-                    Failure: "Cancelled before execution."));
-                continue;
-            }
-
-            // Check execution policy for method authorization
-            if (!_policy.AuthorizedMethods.Contains(assertion.Method))
-            {
-                results.Add(new AssertionResult(assertion.Name, AssertionStatus.Unsafe,
-                    Failure: $"Method '{assertion.Method}' is not authorized by execution policy."));
-                continue;
-            }
-
-            // Validate destination host if policy requires
-            if (_policy.ValidateHost && _policy.AllowedHosts != null)
-            {
-                var baseUri = _client.BaseAddress ?? new Uri("http://localhost/");
-                var requestUri = new Uri(baseUri, assertion.RelativePath);
-                if (!_policy.AllowedHosts.Contains(requestUri.Host, StringComparer.OrdinalIgnoreCase))
-                {
-                    results.Add(new AssertionResult(assertion.Name, AssertionStatus.Unsafe,
-                        Failure: $"Destination host '{requestUri.Host}' is not authorized by execution policy."));
-                    continue;
-                }
-            }
-
-            var result = await RunOneAsync(assertion, cancellationToken).ConfigureAwait(false);
-            results.Add(result);
+            string label = $"case-{results.Count + 1}";
+            var timer = Stopwatch.StartNew();
+            var result = await ExecuteAsync(assertion, label, cancellationToken).ConfigureAwait(false);
+            results.Add(result with { Duration = timer.Elapsed });
+            if (result.Status == AssertionStatus.Cancelled)
+                break;
         }
-
-        return new RunReport(
-            Success: results.All(r => r.Status == AssertionStatus.Passed),
-            Results: results,
-            StartedAt: start,
-            CompletedAt: DateTimeOffset.UtcNow);
+        return new(results.Count > 0 && results.All(r => r.Status == AssertionStatus.Passed),
+            results, started, DateTimeOffset.UtcNow);
     }
 
-    private async Task<AssertionResult> RunOneAsync(ApiAssertion assertion, CancellationToken ct)
-    {
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        cts.CancelAfter(_defaultTimeout);
+    private static bool ValidPath(string? path) => path is { Length: > 0 and <= 512 }
+        && Regex.IsMatch(path, @"\A(?:\$\.)?[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)*\z",
+            RegexOptions.NonBacktracking);
 
-        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+    private async Task<AssertionResult> ExecuteAsync(ApiAssertion? item, string label, CancellationToken token)
+    {
+        AssertionResult Denied() => new(label, AssertionStatus.Unsafe, Failure: "Request not authorized.");
+        AssertionResult Fail(string message, int? status = null) => new(label, AssertionStatus.Failed, status, message);
+        if (token.IsCancellationRequested)
+            return new(label, AssertionStatus.Cancelled);
+        if (item is null || string.IsNullOrWhiteSpace(item.Name) || item.ExpectedStatus is < 100 or > 599)
+            return Fail("Invalid assertion.");
+        var origin = _client.BaseAddress;
+        string path = item.RelativePath;
+        if (origin is null || origin.Scheme is not ("http" or "https") || origin.UserInfo.Length != 0
+            || origin.Fragment.Length != 0 || origin.Query.Length != 0
+            || string.IsNullOrWhiteSpace(item.Method) || !Regex.IsMatch(item.Method, @"\A[A-Za-z0-9!#$%&'*+.^_`|~-]+\z")
+            || !_policy.Permits(item.Method, origin) || string.IsNullOrWhiteSpace(path)
+            || path.StartsWith("//", StringComparison.Ordinal) || path.Contains('\\') || path.Contains('#')
+            || path.Any(char.IsWhiteSpace) || path.Any(char.IsControl)
+            || !Uri.IsWellFormedUriString(path, UriKind.Relative)
+            || !Uri.TryCreate(origin, path, out var target) || target.UserInfo.Length != 0
+            || target.Scheme != origin.Scheme || target.IdnHost != origin.IdnHost || target.Port != origin.Port)
+            return Denied();
+
+        var required = item.RequiredFields?.ToArray() ?? [];
+        var forbidden = item.ForbiddenPaths?.ToArray() ?? [];
+        var expected = item.ExpectedValues?.ToArray() ?? [];
+        if (!required.Concat(forbidden).Concat(expected.Select(p => p.Key)).All(ValidPath)
+            || expected.Any(p => p.Value.ValueKind == JsonValueKind.Undefined))
+            return Fail("Invalid JSON path or expected value.");
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(_timeout);
         try
         {
-            using var request = new HttpRequestMessage(new HttpMethod(assertion.Method), assertion.RelativePath);
-            using var response = await _client.SendAsync(request, cts.Token).ConfigureAwait(false);
-            stopwatch.Stop();
-
-            var actualStatus = (int)response.StatusCode;
-
-            if (actualStatus != assertion.ExpectedStatus)
+            using var request = new HttpRequestMessage(new HttpMethod(item.Method), target);
+            using var response = await _client.SendAsync(request, timeout.Token).ConfigureAwait(false);
+            int status = (int)response.StatusCode;
+            if (status is 301 or 302 or 303 or 307 or 308)
+                return Denied();
+            if (status != item.ExpectedStatus)
+                return Fail("Unexpected HTTP status.", status);
+            if (required.Length + forbidden.Length + expected.Length != 0)
             {
-                return new AssertionResult(assertion.Name, AssertionStatus.Failed,
-                    ActualStatus: actualStatus,
-                    Failure: $"Expected HTTP {assertion.ExpectedStatus}, got {actualStatus}.",
-                    Duration: stopwatch.Elapsed);
+                var body = await response.Content.ReadAsByteArrayAsync(timeout.Token).ConfigureAwait(false);
+                using var json = JsonDocument.Parse(body, new JsonDocumentOptions { AllowDuplicateProperties = false });
+                var root = json.RootElement;
+                if (root.ValueKind != JsonValueKind.Object)
+                    return Fail("Unsupported JSON root type.", status);
+                foreach (var field in required)
+                    if (!Find(root, field, out _))
+                        return Fail("Missing required field.", status);
+                foreach (var field in forbidden)
+                    if (Find(root, field, out _))
+                        return Fail("Found forbidden field.", status);
+                foreach (var pair in expected)
+                    if (!Find(root, pair.Key, out var actual) || !JsonElement.DeepEquals(actual, pair.Value))
+                        return Fail("JSON value mismatch.", status);
             }
-
-            // Validate required JSON fields
-            if (assertion.RequiredFields?.Count > 0 || assertion.ForbiddenPaths?.Count > 0)
-            {
-                var body = await response.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
-                var fieldCheck = CheckJsonFields(body, assertion.RequiredFields, assertion.ForbiddenPaths);
-                if (fieldCheck != null)
-                {
-                    return new AssertionResult(assertion.Name, AssertionStatus.Failed,
-                        ActualStatus: actualStatus,
-                        Failure: fieldCheck,
-                        Duration: stopwatch.Elapsed);
-                }
-            }
-
-            return new AssertionResult(assertion.Name, AssertionStatus.Passed,
-                ActualStatus: actualStatus,
-                Duration: stopwatch.Elapsed);
+            timeout.Token.ThrowIfCancellationRequested();
+            return new(label, AssertionStatus.Passed, status);
         }
-        catch (OperationCanceledException) when (cts.IsCancellationRequested && !ct.IsCancellationRequested)
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            stopwatch.Stop();
-            return new AssertionResult(assertion.Name, AssertionStatus.Failed,
-                Failure: "Request timed out.",
-                Duration: stopwatch.Elapsed);
+            return new(label, AssertionStatus.Cancelled);
         }
         catch (OperationCanceledException)
         {
-            stopwatch.Stop();
-            return new AssertionResult(assertion.Name, AssertionStatus.Cancelled,
-                Failure: "Cancelled by caller.",
-                Duration: stopwatch.Elapsed);
-        }
-        catch (HttpRequestException ex)
-        {
-            stopwatch.Stop();
-            return new AssertionResult(assertion.Name, AssertionStatus.Failed,
-                Failure: RedactMessage($"HTTP error: {ex.Message}"),
-                Duration: stopwatch.Elapsed);
-        }
-    }
-
-    /// <summary>
-    /// Checks required field presence and forbidden path absence in a JSON response body.
-    /// Returns a failure description or null if all checks pass.
-    /// Never stores or propagates the raw body content.
-    /// </summary>
-    private static string? CheckJsonFields(
-        string body,
-        IReadOnlyList<string>? requiredFields,
-        IReadOnlyList<string>? forbiddenPaths)
-    {
-        JsonDocument? doc = null;
-        try
-        {
-            doc = JsonDocument.Parse(body);
+            return Fail("Request timed out.");
         }
         catch (JsonException)
         {
-            // Fail closed on malformed JSON
-            return "Response body is not valid JSON; assertions cannot be verified.";
+            return Fail("Response body is not valid JSON; assertions cannot be verified.");
         }
-
-        using (doc)
+        catch (Exception error) when (error is HttpRequestException or IOException or InvalidOperationException)
         {
-            var root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object)
-            {
-                // Fail closed on unsupported root type (array, scalar, null)
-                return $"Unsupported JSON root type '{root.ValueKind}'; object root required.";
-            }
-
-            if (requiredFields != null)
-            {
-                foreach (var field in requiredFields)
-                {
-                    if (!root.TryGetProperty(field, out _))
-                        return $"Required field '{field}' not found in response.";
-                }
-            }
-
-            if (forbiddenPaths != null)
-            {
-                foreach (var path in forbiddenPaths)
-                {
-                    // Reject unsupported paths - only top-level keys are supported
-                    if (!path.StartsWith("$", StringComparison.Ordinal))
-                    {
-                        return $"Unsupported forbidden path '{path}'; must start with '$'.";
-                    }
-                    // Simple top-level key check for fields like "password", "secret", "token"
-                    var key = path.TrimStart(new char[] { '$', '.', '/' });
-                    if (key.Contains('.') || key.Contains('['))
-                    {
-                        return $"Unsupported forbidden path '{path}'; nested paths not supported.";
-                    }
-                    if (root.TryGetProperty(key, out _))
-                        return $"Response contains forbidden field '{key}'.";
-                }
-            }
+            return Fail("HTTP execution failed.");
         }
-
-        return null;
     }
 
-    private static string RedactMessage(string msg)
+    private static bool Find(JsonElement root, string path, out JsonElement value)
     {
-        if (string.IsNullOrEmpty(msg)) return "[error]";
-        // Use safe structured redaction - only redact known credential patterns
-        var redacted = System.Text.RegularExpressions.Regex.Replace(
-            msg,
-            @"(?i)(password|token|secret|key)\s*=\s*\S+",
-            m => m.Groups[1].Value + "=[redacted]",
-            System.Text.RegularExpressions.RegexOptions.None,
-            TimeSpan.FromMilliseconds(100));
-        // If redaction produced no change, return safe placeholder to avoid leaking raw content
-        return redacted == msg ? "[error]" : redacted;
+        value = root;
+        foreach (var segment in (path.StartsWith("$.", StringComparison.Ordinal) ? path[2..] : path).Split('.'))
+        {
+            if (value.ValueKind != JsonValueKind.Object)
+                throw new JsonException();
+            if (!value.TryGetProperty(segment, out value))
+                return false;
+        }
+        return true;
     }
 }
