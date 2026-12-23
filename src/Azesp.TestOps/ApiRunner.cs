@@ -9,23 +9,86 @@ using System.Linq;
 namespace Azesp.TestOps;
 
 /// <summary>
+/// Configuration for execution policy that controls HTTP method, destination and redirect behavior.
+/// </summary>
+public sealed class ExecutionPolicy
+{
+    /// <summary>
+    /// Gets or sets the HTTP methods that are authorized for execution.
+    /// Defaults to GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS.
+    /// </summary>
+    public HashSet<string> AuthorizedMethods { get; set; } = new(StringComparer.OrdinalIgnoreCase)
+        { "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS" };
+
+    /// <summary>
+    /// Gets or sets a value indicating whether redirects are allowed.
+    /// Defaults to true.
+    /// </summary>
+    public bool AllowRedirects { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets the allowed destination hosts. Null means all hosts are allowed.
+    /// </summary>
+    public HashSet<string>? AllowedHosts { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether to validate destination hosts.
+    /// When true, requests to hosts not in AllowedHosts will fail.
+    /// </summary>
+    public bool ValidateHost { get; set; } = false;
+
+    /// <summary>
+    /// Gets or sets the allowed HTTP methods as a comma-separated string.
+    /// </summary>
+    public string? AuthorizedMethodsString
+    {
+        get => AuthorizedMethods != null ? string.Join(",", AuthorizedMethods) : null;
+        set
+        {
+            if (!string.IsNullOrWhiteSpace(value))
+            {
+                AuthorizedMethods = new HashSet<string>(
+                    value.Split(',').Select(m => m.Trim()).Where(m => !string.IsNullOrEmpty(m)),
+                    StringComparer.OrdinalIgnoreCase);
+            }
+        }
+    }
+}
+
+/// <summary>
 /// Executes <see cref="ApiAssertion"/> instances against a base URL using an injected <see cref="HttpClient"/>.
 /// Safe endpoint validation, status code checking, required field presence and forbidden path redaction
 /// are all performed without storing response body content.
 /// </summary>
 public sealed class ApiRunner
 {
-    private static readonly HashSet<string> UnsafeMethods = new(StringComparer.OrdinalIgnoreCase)
-        { "POST", "DELETE", "PATCH", "PUT" };
-
     private readonly HttpClient _client;
     private readonly TimeSpan _defaultTimeout;
+    private readonly ExecutionPolicy _policy;
 
+    /// <summary>
+    /// Creates a new ApiRunner with default execution policy.
+    /// All standard HTTP methods are authorized by default.
+    /// </summary>
+    /// <param name="client">The HTTP client to use for requests.</param>
+    /// <param name="defaultTimeout">Optional default timeout for requests. Defaults to 10 seconds.</param>
     public ApiRunner(HttpClient client, TimeSpan? defaultTimeout = null)
+        : this(client, new ExecutionPolicy(), defaultTimeout)
+    {
+    }
+
+    /// <summary>
+    /// Creates a new ApiRunner with a custom execution policy.
+    /// </summary>
+    /// <param name="client">The HTTP client to use for requests.</param>
+    /// <param name="policy">The execution policy to apply. If null, default policy is used.</param>
+    /// <param name="defaultTimeout">Optional default timeout for requests. Defaults to 10 seconds.</param>
+    public ApiRunner(HttpClient client, ExecutionPolicy? policy, TimeSpan? defaultTimeout = null)
     {
         ArgumentNullException.ThrowIfNull(client);
         _client = client;
         _defaultTimeout = defaultTimeout ?? TimeSpan.FromSeconds(10);
+        _policy = policy ?? new ExecutionPolicy();
     }
 
     /// <summary>
@@ -49,12 +112,25 @@ public sealed class ApiRunner
                 continue;
             }
 
-            // Reject unsafe HTTP methods
-            if (UnsafeMethods.Contains(assertion.Method))
+            // Check execution policy for method authorization
+            if (!_policy.AuthorizedMethods.Contains(assertion.Method))
             {
                 results.Add(new AssertionResult(assertion.Name, AssertionStatus.Unsafe,
-                    Failure: $"Method '{assertion.Method}' is not permitted without explicit override."));
+                    Failure: $"Method '{assertion.Method}' is not authorized by execution policy."));
                 continue;
+            }
+
+            // Validate destination host if policy requires
+            if (_policy.ValidateHost && _policy.AllowedHosts != null)
+            {
+                var baseUri = _client.BaseAddress ?? new Uri("http://localhost/");
+                var requestUri = new Uri(baseUri, assertion.RelativePath);
+                if (!_policy.AllowedHosts.Contains(requestUri.Host, StringComparer.OrdinalIgnoreCase))
+                {
+                    results.Add(new AssertionResult(assertion.Name, AssertionStatus.Unsafe,
+                        Failure: $"Destination host '{requestUri.Host}' is not authorized by execution policy."));
+                    continue;
+                }
             }
 
             var result = await RunOneAsync(assertion, cancellationToken).ConfigureAwait(false);

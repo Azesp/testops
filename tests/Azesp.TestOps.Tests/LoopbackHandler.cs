@@ -124,3 +124,29 @@ internal sealed class LoopbackHandlerWithArray : DelegatingHandler
         return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = content });
     }
 }
+
+/// <summary>
+/// DelegatingHandler that simulates delayed responses for timeout testing.
+/// Respects CancellationToken to allow deterministic cancellation testing.
+/// </summary>
+internal sealed class LoopbackHandlerWithDelay : DelegatingHandler
+{
+    private readonly TimeSpan _delay;
+
+    public LoopbackHandlerWithDelay(TimeSpan? delay = null)
+    {
+        _delay = delay ?? TimeSpan.FromSeconds(5);
+    }
+
+    protected override async Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request,
+        CancellationToken cancellationToken)
+    {
+        // Use Task.Delay with cancellation token - no Thread.Sleep
+        await Task.Delay(_delay, cancellationToken).ConfigureAwait(false);
+
+        var content = new StringContent("{\"id\": 1, \"name\": \"Delayed Response\"}");
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = content };
+    }
+}
