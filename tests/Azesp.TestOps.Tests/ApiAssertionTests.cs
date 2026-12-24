@@ -14,7 +14,8 @@ public class ApiAssertionTests
 {
     private static LoopbackHandler CreateHandler() => new();
 
-    [Fact]
+    [Fact, Trait("Category", "Unit"), Trait("Scenario", "Positive")]
+    [Trait("Description", "Accept a user response containing every required field.")]
     public async Task Users_List_With_Required_Fields()
     {
         // Arrange
@@ -37,7 +38,8 @@ public class ApiAssertionTests
         Assert.Equal(0, report.FailedCount);
     }
 
-    [Fact]
+    [Fact, Trait("Category", "Unit"), Trait("Scenario", "Negative")]
+    [Trait("Description", "Reject a response containing a forbidden path.")]
     public async Task Forbidden_Paths_Are_Detected()
     {
         // Arrange
@@ -61,7 +63,8 @@ public class ApiAssertionTests
         Assert.Contains("forbidden", report.Results[0].Failure!);
     }
 
-    [Fact]
+    [Fact, Trait("Category", "Unit"), Trait("Scenario", "Negative")]
+    [Trait("Description", "Report a mismatched response status.")]
     public async Task Status_Code_Mismatch_Detected()
     {
         // Arrange
@@ -83,7 +86,8 @@ public class ApiAssertionTests
         Assert.Equal(404, report.Results[0].ActualStatus);
     }
 
-    [Fact]
+    [Fact, Trait("Category", "Unit"), Trait("Scenario", "Positive")]
+    [Trait("Description", "Dispatch the allowed method under the configured policy.")]
     public async Task Method_In_Policy_Is_Allowed()
     {
         // Arrange
@@ -109,7 +113,8 @@ public class ApiAssertionTests
         Assert.Equal(0, report.UnsafeCount);
     }
 
-    [Fact]
+    [Fact, Trait("Category", "Unit"), Trait("Scenario", "Negative")]
+    [Trait("Description", "Deny a method outside the configured policy.")]
     public async Task Method_Not_In_Policy_Is_Rejected()
     {
         // Arrange
@@ -135,7 +140,8 @@ public class ApiAssertionTests
         Assert.Contains("not authorized", report.Results[0].Failure!);
     }
 
-    [Fact]
+    [Fact, Trait("Category", "Unit"), Trait("Scenario", "Positive")]
+    [Trait("Description", "Preserve assertion outcomes through report serialization.")]
     public async Task JSON_Report_Round_Trip()
     {
         // Arrange
@@ -159,7 +165,8 @@ public class ApiAssertionTests
         Assert.Equal(report.Success, restored.Success);
     }
 
-    [Fact]
+    [Fact, Trait("Category", "Unit"), Trait("Scenario", "Negative")]
+    [Trait("Description", "Reject a response missing a required field.")]
     public async Task Missing_Required_Field_Detected()
     {
         // Arrange
@@ -182,7 +189,8 @@ public class ApiAssertionTests
         Assert.Contains("Missing required", report.Results[0].Failure ?? "");
     }
 
-    [Fact]
+    [Fact, Trait("Category", "Unit"), Trait("Scenario", "Negative")]
+    [Trait("Description", "Reject malformed response JSON.")]
     public async Task Malformed_Json_Fails_Closed()
     {
         // Arrange
@@ -205,7 +213,8 @@ public class ApiAssertionTests
         Assert.Equal("Response body is not valid JSON; assertions cannot be verified.", report.Results[0].Failure);
     }
 
-    [Fact]
+    [Fact, Trait("Category", "Unit"), Trait("Scenario", "Negative")]
+    [Trait("Description", "Detect a forbidden property inside a nested object.")]
     public async Task Forbidden_Path_With_Nested_Fails()
     {
         // Arrange
@@ -228,7 +237,8 @@ public class ApiAssertionTests
         Assert.Contains("Invalid JSON path", report.Results[0].Failure!);
     }
 
-    [Fact]
+    [Fact, Trait("Category", "Unit"), Trait("Scenario", "Positive")]
+    [Trait("Description", "Dispatch POST when explicitly allowed.")]
     public async Task Method_In_Policy_Is_Allowed_POST()
     {
         // Arrange
@@ -254,7 +264,8 @@ public class ApiAssertionTests
         Assert.Equal(0, report.UnsafeCount);
     }
 
-    [Fact]
+    [Fact, Trait("Category", "Unit"), Trait("Scenario", "Negative")]
+    [Trait("Description", "Reject POST outside the method policy.")]
     public async Task Method_Not_In_Policy_Is_Rejected_POST()
     {
         // Arrange
@@ -280,7 +291,8 @@ public class ApiAssertionTests
         Assert.Contains("not authorized", report.Results[0].Failure!);
     }
 
-    [Fact]
+    [Fact, Trait("Category", "Unit"), Trait("Scenario", "Negative")]
+    [Trait("Description", "Reject a non-object JSON root.")]
     public async Task Unsupported_Root_Type_Fails()
     {
         // Arrange
@@ -303,7 +315,8 @@ public class ApiAssertionTests
         Assert.Contains("Unsupported JSON root type", report.Results[0].Failure!);
     }
 
-    [Fact]
+    [Fact, Trait("Category", "Unit"), Trait("Scenario", "Negative")]
+    [Trait("Description", "Report a request timeout separately from cancellation.")]
     public async Task Request_Timeout_Detected()
     {
         // Arrange
@@ -326,7 +339,8 @@ public class ApiAssertionTests
         Assert.NotNull(report.Results[0].Duration);
     }
 
-    [Fact]
+    [Fact, Trait("Category", "Unit"), Trait("Scenario", "Positive")]
+    [Trait("Description", "Accept the expected status for both requests.")]
     public async Task Expected_Status_Code_Passes()
     {
         // Arrange
@@ -348,7 +362,8 @@ public class ApiAssertionTests
         Assert.Equal(2, report.PassedCount);
     }
 
-    [Fact]
+    [Fact, Trait("Category", "Unit"), Trait("Scenario", "Negative")]
+    [Trait("Description", "Record actual status codes for both mismatches.")]
     public async Task Unexpected_Status_Code_Fails()
     {
         // Arrange
@@ -372,7 +387,8 @@ public class ApiAssertionTests
         Assert.Equal(500, report.Results[1].ActualStatus);
     }
 
-    [Fact]
+    [Fact, Trait("Category", "Unit"), Trait("Scenario", "Negative")]
+    [Trait("Description", "Return an unsuccessful empty report for an empty suite.")]
     public async Task Empty_Assertion_Collections_Are_Rejected()
     {
         // Arrange
@@ -392,7 +408,8 @@ public class ApiAssertionTests
         Assert.Empty(report.Results);
     }
 
-    [Fact]
+    [Fact, Trait("Category", "Unit"), Trait("Scenario", "Negative")]
+    [Trait("Description", "Reject a null suite before execution.")]
     public async Task Null_Assertion_Collections_Are_Handled()
     {
         // Arrange
@@ -404,7 +421,8 @@ public class ApiAssertionTests
         await Assert.ThrowsAsync<ArgumentNullException>(() => runner.RunAsync(null!, TestContext.Current.CancellationToken));
     }
 
-    [Fact]
+    [Fact, Trait("Category", "Unit"), Trait("Scenario", "Negative")]
+    [Trait("Description", "Reject invalid status expectations before dispatch.")]
     public async Task Invalid_Expected_Status_Code_Is_Validated()
     {
         // Arrange
@@ -427,7 +445,8 @@ public class ApiAssertionTests
         Assert.Contains("Invalid assertion", report.Results[0].Failure!);
     }
 
-    [Fact]
+    [Fact, Trait("Category", "Unit"), Trait("Scenario", "Positive")]
+    [Trait("Description", "Preserve a custom authorized HTTP method.")]
     public async Task Custom_HTTP_Method_Is_Allowed()
     {
         // Arrange
@@ -450,7 +469,8 @@ public class ApiAssertionTests
         Assert.Equal(1, report.PassedCount);
     }
 
-    [Fact]
+    [Fact, Trait("Category", "Unit"), Trait("Scenario", "Positive")]
+    [Trait("Description", "Permit requests to an authorized host.")]
     public async Task Host_Validation_Protects_Against_Unauthorized_Destinations()
     {
         // Arrange
@@ -474,7 +494,8 @@ public class ApiAssertionTests
         Assert.Equal(1, report.PassedCount);
     }
 
-    [Fact]
+    [Fact, Trait("Category", "Unit"), Trait("Scenario", "Negative")]
+    [Trait("Description", "Deny a destination outside the approved host list.")]
     public async Task Host_Validation_Rejects_Unauthorized_Destinations()
     {
         // Arrange

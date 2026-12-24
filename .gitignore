@@ -70,3 +70,14 @@ packages/
 *.trx
 coverage/
 *.cobertura.xml
+dist/
+build-report/
+test-results/
+*-envelope/
+*-report.html
+*-report.md
+*-summary.json
+*-details.json
+engineering-evidence/
+consolidated/
+__pycache__/
