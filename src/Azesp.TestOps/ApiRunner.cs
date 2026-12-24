@@ -105,8 +105,21 @@ public sealed class ApiRunner : IDisposable
         var required = item.RequiredFields?.ToArray() ?? [];
         var forbidden = item.ForbiddenPaths?.ToArray() ?? [];
         var expected = item.ExpectedValues?.ToArray() ?? [];
-        if (!required.Concat(forbidden).Concat(expected.Select(p => p.Key)).All(ValidPath)
-            || expected.Any(p => p.Value.ValueKind == JsonValueKind.Undefined))
+        try
+        {
+            for (int i = 0; i < expected.Length; i++)
+            {
+                var pair = expected[i];
+                if (pair.Value.ValueKind == JsonValueKind.Undefined)
+                    return Fail("Invalid JSON path or expected value.");
+                expected[i] = new(pair.Key, pair.Value.Clone());
+            }
+        }
+        catch (ObjectDisposedException)
+        {
+            return Fail("Invalid JSON path or expected value.");
+        }
+        if (!required.Concat(forbidden).Concat(expected.Select(p => p.Key)).All(ValidPath))
             return Fail("Invalid JSON path or expected value.");
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);

@@ -29,7 +29,7 @@ public class PolicyTests
     private static ApiRunner Create(Probe probe, ExecutionPolicy? policy = null, string origin = "http://localhost/") =>
         new(new HttpClient(probe) { BaseAddress = new Uri(origin) }, policy);
 
-    [Theory, Trait("Description", "Dispatch each authorized token once without network access.")]
+    [Theory, Trait("Scenario", "Positive"), Trait("Description", "Dispatch each authorized token once without network access.")]
     [InlineData("GET")]
     [InlineData("HEAD")]
     [InlineData("POST")]
@@ -46,7 +46,7 @@ public class PolicyTests
         Assert.Equal(method, Assert.Single(probe.Calls));
     }
 
-    [Theory, Trait("Description", "Reject unauthorized destinations, malformed tokens and paths before dispatch.")]
+    [Theory, Trait("Scenario", "Negative"), Trait("Description", "Reject unauthorized destinations, malformed tokens and paths before dispatch.")]
     [InlineData("GET", "//outside.invalid", "id")]
     [InlineData("GET", "https://outside.invalid/", "id")]
     [InlineData("GET", "http://localhost:81/", "id")]
@@ -64,7 +64,7 @@ public class PolicyTests
         Assert.Empty(probe.Calls);
     }
 
-    [Theory, Trait("Description", "Default policy denies non-loopback and credential-bearing origins.")]
+    [Theory, Trait("Scenario", "Negative"), Trait("Description", "Default policy denies non-loopback and credential-bearing origins.")]
     [InlineData("http://outside.invalid/")]
     [InlineData("http://user@localhost/")]
     public async Task InvalidOrigin(string origin)
@@ -75,7 +75,7 @@ public class PolicyTests
         Assert.Empty(probe.Calls);
     }
 
-    [Fact, Trait("Description", "Redirect location never receives a second request.")]
+    [Fact, Trait("Scenario", "Negative"), Trait("Description", "Redirect location never receives a second request.")]
     public async Task NoRedirect()
     {
         var probe = new Probe(status: 302);
@@ -84,7 +84,7 @@ public class PolicyTests
         Assert.Single(probe.Calls);
     }
 
-    [Theory, Trait("Description", "Forbidden-only checks reject malformed documents, ambiguous keys and nested secrets.")]
+    [Theory, Trait("Scenario", "Negative"), Trait("Description", "Forbidden-only checks reject malformed documents, ambiguous keys and nested secrets.")]
     [InlineData("{")]
     [InlineData("null")]
     [InlineData("[]")]
@@ -97,7 +97,7 @@ public class PolicyTests
         Assert.False((await runner.RunAsync([new("private-marker", "GET", "api", 200, ForbiddenPaths: ["$.user.secret"])], TestContext.Current.CancellationToken)).Success);
     }
 
-    [Theory, Trait("Description", "Reject incorrect catalog values even with HTTP success and matching property names.")]
+    [Theory, Trait("Scenario", "Mixed"), Trait("Description", "Reject incorrect catalog values even with HTTP success and matching property names.")]
     [InlineData("""{"product":{"id":1,"name":"Desk"}}""", true)]
     [InlineData("""{"product":{"id":"1","name":"Desk"}}""", false)]
     [InlineData("""{"product":{"id":2,"name":"Desk"}}""", false)]
@@ -114,7 +114,7 @@ public class PolicyTests
         Assert.Equal(success, (await runner.RunAsync([new("product", "GET", "api", 200, ExpectedValues: expected)], TestContext.Current.CancellationToken)).Success);
     }
 
-    [Theory, Trait("Description", "Caller cancellation stops dispatch before or during the first request.")]
+    [Theory, Trait("Scenario", "Negative"), Trait("Description", "Caller cancellation stops dispatch before or during the first request.")]
     [InlineData(true)]
     [InlineData(false)]
     public async Task Cancel(bool before)
@@ -134,7 +134,7 @@ public class PolicyTests
         Assert.Equal(before ? 0 : 1, probe.Calls.Count);
     }
 
-    [Fact, Trait("Description", "Serialized failure contains neither caller labels nor transport messages.")]
+    [Fact, Trait("Scenario", "Negative"), Trait("Description", "Serialized failure contains neither caller labels nor transport messages.")]
     public async Task SafeFailure()
     {
         using var runner = Create(new Probe("throw"));
@@ -142,5 +142,24 @@ public class PolicyTests
         string json = RunReportSerializer.Serialize(report);
         Assert.DoesNotContain("private-marker", json);
         Assert.Equal(1, RunReportSerializer.Deserialize(json).FailedCount);
+    }
+
+    [Fact, Trait("Scenario", "Negative"), Trait("Description", "Reject disposed JSON before dispatch and continue with the next case.")]
+    public async Task DisposedExpectationDoesNotAbortSuite()
+    {
+        var probe = new Probe();
+        using var runner = Create(probe);
+        JsonElement value;
+        using (var document = JsonDocument.Parse("123"))
+            value = document.RootElement;
+        var invalid = new ApiAssertion("private-marker", "GET", "api", 200,
+            ExpectedValues: new Dictionary<string, JsonElement> { ["id"] = value });
+        var report = await runner.RunAsync([invalid, new("next", "GET", "api", 200)],
+            TestContext.Current.CancellationToken);
+        Assert.Single(probe.Calls);
+        Assert.Equal("Invalid JSON path or expected value.", report.Results[0].Failure);
+        Assert.Null(report.Results[0].ActualStatus);
+        Assert.Equal(AssertionStatus.Passed, report.Results[1].Status);
+        Assert.DoesNotContain("private-marker", RunReportSerializer.Serialize(report));
     }
 }
